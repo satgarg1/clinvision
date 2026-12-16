@@ -196,7 +196,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=152"></script>
+  <script src="clinic-data.js?v=153"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -527,6 +527,8 @@
         } catch (err) {
           // Keep what the cashier typed (a partial payment must not flip back to the full fee).
           showToast(err.message || 'Could not create the bill.');
+          // The cashier can correct the amount and try again.
+          updateSubmitEnabled();
         } finally {
           btn.textContent = 'Print receipt';
         }

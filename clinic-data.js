@@ -1181,11 +1181,25 @@
     return typed.replace(/^dr\.?\s+/i, '').trim() || typed;
   }
 
+  // A doctor needs a name, and a fee is a plain number from 0 upwards (the edit box is not a real form, so the
+  // browser's own min and required checks never run there).
+  function checkedDoctorFields(name, feeNormal, feeEmergency) {
+    const cleanName = plainDoctorName(name);
+    if (!cleanName) throw new Error("Enter the doctor's name.");
+    const fee = (value, label) => {
+      const n = (value === '' || value == null) ? 0 : Number(value);
+      if (!Number.isFinite(n) || n < 0 || n > 99999999) throw new Error(label + ' must be a number, 0 or more.');
+      return n;
+    };
+    return { name: cleanName, feeNormal: fee(feeNormal, 'The consultation fee'), feeEmergency: fee(feeEmergency, 'The emergency fee') };
+  }
+
   async function addDoctor({ name, specialty, feeNormal, feeEmergency, hprId, qualification, registrationNumber, gender }) {
     const clinicId = await ensureClinicContext();
+    const checked = checkedDoctorFields(name, feeNormal, feeEmergency);
     const { data, error } = await sb.from('doctors').insert({
-      clinic_id: clinicId, name: plainDoctorName(name), specialty: specialty || '',
-      fee_normal: feeNormal || 0, fee_emergency: feeEmergency || 0,
+      clinic_id: clinicId, name: checked.name, specialty: specialty || '',
+      fee_normal: checked.feeNormal, fee_emergency: checked.feeEmergency,
       hpr_id: hprId || null,
       qualification: qualification || '', registration_number: registrationNumber || '',
       gender: gender === 'male' || gender === 'female' ? gender : null,
@@ -1195,9 +1209,10 @@
   }
 
   async function updateDoctor(doctorId, { name, specialty, feeNormal, feeEmergency, hprId, qualification, registrationNumber, gender }) {
+    const checked = checkedDoctorFields(name, feeNormal, feeEmergency);
     const { error } = await sb.from('doctors').update({
-      name: plainDoctorName(name), specialty: specialty || '',
-      fee_normal: feeNormal || 0, fee_emergency: feeEmergency || 0,
+      name: checked.name, specialty: specialty || '',
+      fee_normal: checked.feeNormal, fee_emergency: checked.feeEmergency,
       hpr_id: hprId || null,
       qualification: qualification || '', registration_number: registrationNumber || '',
       gender: gender === 'male' || gender === 'female' ? gender : null,
@@ -2575,7 +2590,21 @@
     return data;
   }
 
+  // The saved sign-in lives in localStorage or sessionStorage depending on "Remember me"; a session left in the
+  // other one by an earlier login would come back to life later, so a login and a logout clear both.
+  function clearStoredSessions() {
+    [localStorage, sessionStorage].forEach((store) => {
+      try {
+        Object.keys(store).filter((key) => /^sb-.*-auth-token/.test(key)).forEach((key) => store.removeItem(key));
+      } catch (e) { /* storage blocked */ }
+    });
+  }
+
   async function login(email, password) {
+    const keepFlag = localStorage.getItem('qlinic_remember_me');
+    clearStoredSessions();
+    // The sign-in is saved under the current Remember me choice; clearing must not lose that choice.
+    if (keepFlag !== null) localStorage.setItem('qlinic_remember_me', keepFlag);
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     await finishClinicSetupIfNeeded(data.session);
@@ -2585,7 +2614,15 @@
   }
 
   async function logout() {
-    await sb.auth.signOut();
+    // If the server cannot be reached the sign-out is only done on this device, which is what matters on a
+    // shared PC; the saved sign-in is removed either way.
+    try {
+      const { error } = await sb.auth.signOut();
+      if (error) await sb.auth.signOut({ scope: 'local' });
+    } catch (e) {
+      try { await sb.auth.signOut({ scope: 'local' }); } catch (e2) { /* nothing more to do */ }
+    }
+    clearStoredSessions();
     currentClinicId = null;
     currentClinic = null;
     // Per-user caches: the next login on this page must not see the last
@@ -2636,9 +2673,16 @@
     if (error) throw error;
   }
 
-  async function changePassword(newPassword) {
+  // The current password is checked first, so a session left open on a shared PC cannot be used to take the
+  // account over; every other signed-in device is signed out afterwards.
+  async function changePassword(currentPassword, newPassword) {
+    const email = await getCurrentUserEmail();
+    if (!email) throw new Error('Please log in again.');
+    const { error: checkError } = await sb.auth.signInWithPassword({ email, password: currentPassword || '' });
+    if (checkError) throw new Error('The current password is not correct.');
     const { error } = await sb.auth.updateUser({ password: newPassword });
     if (error) throw error;
+    try { await sb.auth.signOut({ scope: 'others' }); } catch (e) { /* the password is already changed */ }
   }
 
   async function requestPasswordReset(email, redirectTo) {
@@ -2649,6 +2693,8 @@
   async function completePasswordReset(newPassword) {
     const { error } = await sb.auth.updateUser({ password: newPassword });
     if (error) throw error;
+    // Whoever else was signed in with the old password is signed out now.
+    try { await sb.auth.signOut({ scope: 'others' }); } catch (e) { /* the password is already changed */ }
   }
 
   function normalizeProfile(row) {

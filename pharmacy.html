@@ -138,6 +138,7 @@
       <div class="receipt-head">
         <div class="clinic" id="rcClinicName">Clinic</div>
         <div class="addr" id="rcClinicAddr"></div>
+        <div class="addr" id="rcClinicGstin" style="display:none;"></div>
         <span class="receipt-tag">Pharmacy tax invoice — not a consultation receipt</span>
       </div>
       <div class="receipt-meta">
@@ -166,7 +167,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=152"></script>
+  <script src="clinic-data.js?v=153"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -378,7 +379,8 @@
         try {
           invoice = await Qlinic.createPharmacyInvoice({
             patientId: selectedPatient ? selectedPatient.id : null,
-            patientName: selectedPatient ? selectedPatient.name : '',
+            // A name typed without picking a suggestion is still the patient's name on the bill.
+            patientName: selectedPatient ? selectedPatient.name : document.getElementById('patientInput').value.trim(),
             patientPhone: selectedPatient ? selectedPatient.phone : '',
             paymentMode: document.getElementById('paymentMode').value,
             amountReceived: document.getElementById('amountReceived').value,
@@ -402,7 +404,7 @@
           showReceipt(invoice, items);
           if (autoPrint) window.print();
           catalog = await Qlinic.getMedicines({ activeOnly: true });
-          const freshClinic = await Qlinic.getClinic();
+          const freshClinic = await Qlinic.getClinic(true);
           document.getElementById('nextInvoiceHint').textContent = 'PH-' + String(freshClinic.next_pharmacy_invoice_number).padStart(4, '0');
         } catch (err) {
           showToast('Sale completed (PH-' + String(invoice.invoiceNumber).padStart(4, '0') + '), but the receipt could not be loaded — check Stock details for the record.');
@@ -413,7 +415,10 @@
 
       function showReceipt(invoice, items) {
         document.getElementById('rcClinicName').textContent = clinic.name;
-        document.getElementById('rcClinicAddr').textContent = [clinic.address_line, clinic.city, clinic.state].filter(Boolean).join(', ');
+        document.getElementById('rcClinicAddr').textContent = [clinic.address_line, clinic.city, clinic.state && clinic.pincode ? `${clinic.state} ${clinic.pincode}` : clinic.state].filter(Boolean).join(', ');
+        const gstinEl = document.getElementById('rcClinicGstin');
+        gstinEl.textContent = clinic.gstin ? `GSTIN: ${clinic.gstin}` : '';
+        gstinEl.style.display = clinic.gstin ? '' : 'none';
         document.getElementById('rcInvoiceNumber').textContent = 'PH-' + String(invoice.invoiceNumber).padStart(4, '0');
         document.getElementById('rcInvoiceDate').textContent = Qlinic.formatDateTime(invoice.createdAt);
         document.getElementById('rcPatient').textContent = 'Patient: ' + (invoice.patientName || 'Walk-in');
@@ -421,12 +426,23 @@
         document.getElementById('receiptBody').innerHTML = items.map((it) => `<tr>
           <td>${Qlinic.escapeHtml(it.medicineName)}</td><td>${Qlinic.escapeHtml(it.hsnCode || '')}</td>
           <td class="num">${it.quantity}</td><td class="num">${money(it.unitPrice)}</td>
-          <td class="num">${money(it.lineTotal - it.unitPrice * it.quantity)}</td><td class="num">${money(it.lineTotal)}</td>
+          <td class="num">${money(it.lineTotal - it.lineTotal / (1 + it.gstRate / 100))}</td><td class="num">${money(it.lineTotal)}</td>
         </tr>`).join('');
-        const subtotal = items.reduce((s, it) => s + it.unitPrice * it.quantity, 0);
+        // The price before GST is worked back from each line total, so the lines always add up to the bill.
         const total = items.reduce((s, it) => s + it.lineTotal, 0);
+        const taxByRate = {};
+        let subtotal = 0;
+        items.forEach((it) => {
+          const base = it.lineTotal / (1 + it.gstRate / 100);
+          subtotal += base;
+          taxByRate[it.gstRate] = (taxByRate[it.gstRate] || 0) + (it.lineTotal - base);
+        });
         document.getElementById('rcSubtotal').textContent = money(subtotal);
-        document.getElementById('rcTax').textContent = money(total - subtotal);
+        // CGST and SGST are each half of the GST at every rate.
+        document.getElementById('rcTax').innerHTML = Object.keys(taxByRate).sort((a, b) => Number(a) - Number(b)).map((rate) => {
+          const half = taxByRate[rate] / 2;
+          return `<div>CGST ${Number(rate) / 2}%: ${money(half)}</div><div>SGST ${Number(rate) / 2}%: ${money(half)}</div>`;
+        }).join('') || money(0);
         document.getElementById('rcTotal').textContent = money(total);
         document.getElementById('receiptModal').style.display = 'flex';
       }

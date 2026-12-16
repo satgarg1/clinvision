@@ -217,7 +217,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=152"></script>
+  <script src="clinic-data.js?v=153"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -444,6 +444,38 @@
         errEl.style.display = 'none';
         const name = document.getElementById('mfName').value.trim();
         if (!name) { errEl.textContent = 'Name is required.'; errEl.style.display = 'block'; return; }
+        // Numbers are read strictly: "1,200" is 1200, but "Rs 50" or an empty price is an error, not a silent 0.
+        const readNumber = (id) => {
+          const raw = document.getElementById(id).value.trim().replace(/,/g, '');
+          return raw === '' ? NaN : Number(raw);
+        };
+        const fail = (message) => { errEl.textContent = message; errEl.style.display = 'block'; };
+        const packSizeRaw = document.getElementById('mfPackSize').value.trim();
+        const packSizeNum = packSizeRaw === '' ? 1 : Number(packSizeRaw);
+        const mrpNum = readNumber('mfMrp');
+        const sellingNum = readNumber('mfSellingPrice');
+        const gstNum = readNumber('mfGstRate');
+        if (!Number.isInteger(packSizeNum) || packSizeNum < 1) { fail('Units per pack must be a whole number, 1 or more.'); return; }
+        if (!Number.isFinite(mrpNum) || mrpNum <= 0) { fail('Enter the MRP as a number, for example 120.'); return; }
+        if (!Number.isFinite(sellingNum) || sellingNum <= 0) { fail('Enter the selling price as a number, for example 100.'); return; }
+        if (!Number.isFinite(gstNum) || gstNum < 0 || gstNum > 28) { fail('Enter the GST rate as a number from 0 to 28.'); return; }
+        if (editingMedicineId && currentMedicine && Number(currentMedicine.stockQuantity) > 0
+            && (packSizeNum !== Number(currentMedicine.packSize)
+              || document.getElementById('mfDispenseUnit').value.trim() !== (currentMedicine.dispenseUnit || ''))) {
+          fail('Units per pack and the unit name cannot be changed while this medicine has stock. Sell or adjust the stock to zero first.');
+          return;
+        }
+        // GST is added on top of the selling price, so the price before GST is what belongs in this box.
+        if (sellingNum * (1 + gstNum / 100) > mrpNum + 0.005) {
+          const proceed = await Qlinic.confirmDialog({
+            title: 'Price is above the MRP',
+            message: `GST is added on top of the selling price, so a customer would pay about ₹${(sellingNum * (1 + gstNum / 100)).toFixed(2)} for a pack whose MRP is ₹${mrpNum.toFixed(2)}. Enter the price before GST (about ₹${(mrpNum / (1 + gstNum / 100)).toFixed(2)} for this MRP).`,
+            confirmLabel: 'Save anyway',
+            cancelLabel: 'Go back',
+            danger: true,
+          });
+          if (!proceed) return;
+        }
         const payload = {
           name,
           genericName: document.getElementById('mfGenericName').value.trim(),
@@ -451,14 +483,14 @@
           form: document.getElementById('mfForm').value.trim(),
           strength: document.getElementById('mfStrength').value.trim(),
           packLabel: document.getElementById('mfPackLabel').value.trim(),
-          packSize: document.getElementById('mfPackSize').value || 1,
+          packSize: packSizeNum,
           dispenseUnit: document.getElementById('mfDispenseUnit').value.trim(),
           barcode: document.getElementById('mfBarcode').value.trim() || null,
           schedule: document.getElementById('mfSchedule').value,
           referenceNumber: document.getElementById('mfRefNo').value.trim(),
-          mrp: document.getElementById('mfMrp').value || 0,
-          sellingPrice: document.getElementById('mfSellingPrice').value || 0,
-          gstRate: document.getElementById('mfGstRate').value || 12,
+          mrp: mrpNum,
+          sellingPrice: sellingNum,
+          gstRate: gstNum,
           hsnCode: document.getElementById('mfHsn').value.trim(),
         };
         try {
@@ -470,15 +502,23 @@
             const created = await Qlinic.addMedicine(payload);
             const packs = Number(document.getElementById('mfOpeningPacks').value);
             if (packs > 0) {
-              await Qlinic.recordStockPurchase({
-                medicineId: created.id,
-                batchNumber: document.getElementById('mfOpeningBatch').value.trim() || 'OPENING',
-                mfgDate: document.getElementById('mfOpeningMfg').value || null,
-                expiryDate: document.getElementById('mfOpeningExpiry').value || null,
-                packsReceived: packs,
-                purchasePricePerPack: 0,
-                mrpPerPack: payload.mrp,
-              });
+              try {
+                await Qlinic.recordStockPurchase({
+                  medicineId: created.id,
+                  batchNumber: document.getElementById('mfOpeningBatch').value.trim() || 'OPENING',
+                  mfgDate: document.getElementById('mfOpeningMfg').value || null,
+                  expiryDate: document.getElementById('mfOpeningExpiry').value || null,
+                  packsReceived: packs,
+                  purchasePricePerPack: 0,
+                  mrpPerPack: payload.mrp,
+                });
+              } catch (stockErr) {
+                // The medicine already exists: saving again here would add it a second time.
+                document.getElementById('medicineModal').style.display = 'none';
+                await reloadList();
+                showToast('Medicine added, but the opening stock was not saved (' + (stockErr.message || 'error') + '). Open the medicine and add the stock there.');
+                return;
+              }
             }
             await reloadList();
           }

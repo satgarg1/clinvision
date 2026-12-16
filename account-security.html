@@ -138,6 +138,10 @@
             </div>
             <form id="passwordForm">
               <div class="as-pw">
+                <div style="grid-column: 1 / -1;">
+                  <label class="qr-label" for="currentPasswordInput">Current password</label>
+                  <input type="password" id="currentPasswordInput" class="dd-input" placeholder="Enter your current password" autocomplete="current-password" required />
+                </div>
                 <div>
                   <label class="qr-label" for="newPasswordInput">New password</label>
                   <input type="password" id="newPasswordInput" class="dd-input" placeholder="Enter new password" minlength="8" required />
@@ -163,7 +167,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=152"></script>
+  <script src="clinic-data.js?v=153"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -296,9 +300,9 @@
           return;
         }
         try {
-          await Qlinic.changePassword(newPassword);
+          await Qlinic.changePassword(document.getElementById('currentPasswordInput').value, newPassword);
           note.style.display = 'block';
-          note.textContent = 'Password updated.';
+          note.textContent = 'Password updated. Your other devices have been signed out.';
           e.target.reset();
         } catch (err) {
           note.style.display = 'block';

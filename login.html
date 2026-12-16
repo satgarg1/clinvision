@@ -78,7 +78,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=152"></script>
+  <script src="clinic-data.js?v=153"></script>
   <script>
     (function () {
       const pill = document.getElementById('idPill');
@@ -159,9 +159,18 @@
         }
 
         const rememberMe = document.getElementById('rememberMe').checked;
+        // The choice decides where the sign-in is saved, so it is set before logging in, and put back if the
+        // login fails (a mistyped password must not change how another open tab keeps its session).
+        const previousRememberChoice = localStorage.getItem('qlinic_remember_me');
         localStorage.setItem('qlinic_remember_me', rememberMe ? '1' : '0');
 
-        await Qlinic.login(email, password);
+        try {
+          await Qlinic.login(email, password);
+        } catch (loginError) {
+          if (previousRememberChoice === null) localStorage.removeItem('qlinic_remember_me');
+          else localStorage.setItem('qlinic_remember_me', previousRememberChoice);
+          throw loginError;
+        }
         window.location.href = (await Qlinic.isPlatformAdmin()) ? 'admin.html' : 'dashboard.html';
         return;
       } catch (err) {
