@@ -65,7 +65,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=153"></script>
+  <script src="clinic-data.js?v=154"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -153,6 +153,7 @@
               <div>
                 <h2 class="eod-title">Close out today</h2>
                 <p class="eod-text">Anyone still marked "booked" (never arrived), or called and not back, will be closed out as a no-show. This also happens automatically just after midnight if nobody closes it by hand.</p>
+                ${(counts.stillWaiting || counts.inConsult) ? `<p class="eod-text" style="color:#b45309; font-weight:600;">Careful: ${counts.stillWaiting ? `${counts.stillWaiting} patient${counts.stillWaiting === 1 ? ' is' : 's are'} still waiting (they will be marked no-show)` : ''}${counts.stillWaiting && counts.inConsult ? ' and ' : ''}${counts.inConsult ? `${counts.inConsult} ${counts.inConsult === 1 ? 'is' : 'are'} still with a doctor (that visit will be marked done)` : ''}. The waiting room screen will also show "closed".</p>` : ''}
               </div>
             </div>
             <div class="eod-tiles">
@@ -176,7 +177,12 @@
             <div><button type="button" class="eod-btn" id="closeDayBtn">${CHECK_CIRCLE_SVG(22)}<span>Close the day &amp; finalize no-shows</span></button></div>
           `;
           document.getElementById('closeDayBtn').addEventListener('click', async () => {
-            if (await Qlinic.confirmDialog({ title: 'Close the day?', message: 'Everyone still "booked" and not arrived today will be marked as no-show.', confirmLabel: 'Close the day' })) {
+            const stillWaiting = counts.stillWaiting || 0;
+            const stillInConsult = counts.inConsult || 0;
+            const closeMessage = 'Everyone still "booked" and not arrived today will be marked as no-show.'
+              + (stillWaiting ? `\n${stillWaiting} patient${stillWaiting === 1 ? ' is' : 's are'} still waiting and will be marked as no-show too.` : '')
+              + (stillInConsult ? `\n${stillInConsult} ${stillInConsult === 1 ? 'is' : 'are'} still with a doctor and will be marked done.` : '');
+            if (await Qlinic.confirmDialog({ title: 'Close the day?', message: closeMessage, confirmLabel: 'Close the day', danger: !!(stillWaiting || stillInConsult) })) {
               try {
                 await Qlinic.closeDayNoShows();
               } catch (err) {

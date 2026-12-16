@@ -310,7 +310,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=153"></script>
+  <script src="clinic-data.js?v=154"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -477,7 +477,8 @@
       }
       function formatToken(p, ranks) {
         if (!p || p.tokenNumber == null) return null;
-        if (p.type === 'walkin') return 'W' + (ranks.get(p.id) || '?');
+        // The number the patient was given, so it matches their own page and never shifts after a removal.
+        if (p.type === 'walkin') return 'W' + (p.tokenNumber > 100000 ? p.tokenNumber - 100000 : (ranks.get(p.id) || '?'));
         return String(p.tokenNumber);
       }
 

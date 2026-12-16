@@ -1220,6 +1220,20 @@
     if (error) throw error;
   }
 
+  // Patients of this doctor who are still to be seen: booked for today or later, waiting, with the doctor, or
+  // called and not back. A doctor with any of them should not be deactivated, or those patients disappear from
+  // every staff screen while their own link still says they are in the queue.
+  async function countOpenPatientsForDoctor(doctorId) {
+    const { count, error } = await sb
+      .from('patients')
+      .select('id', { count: 'exact', head: true })
+      .eq('doctor_id', doctorId)
+      .gte('token_date', todayDateStr())
+      .in('status', ['booked', 'waiting', 'in_consult', 'skipped']);
+    if (error) throw error;
+    return count || 0;
+  }
+
   async function setDoctorActive(doctorId, isActive) {
     const { error } = await sb.rpc('set_doctor_active_cascade', {
       target_doctor_id: doctorId,
@@ -2492,6 +2506,22 @@
       .eq('status', 'skipped')
       .eq('token_date', todayDateStr());
     if (skippedError) throw skippedError;
+    // Still waiting at closing time: they never saw the doctor. Still with the doctor: that visit is over.
+    // (The nightly close does the same; without this they stayed "waiting" for ever on a past date.)
+    const { error: waitingError } = await sb
+      .from('patients')
+      .update({ status: 'no_show' })
+      .eq('clinic_id', clinicId)
+      .eq('status', 'waiting')
+      .eq('token_date', todayDateStr());
+    if (waitingError) throw waitingError;
+    const { error: consultError } = await sb
+      .from('patients')
+      .update({ status: 'done', done_at: new Date().toISOString() })
+      .eq('clinic_id', clinicId)
+      .eq('status', 'in_consult')
+      .eq('token_date', todayDateStr());
+    if (consultError) throw consultError;
     const { error: clinicError } = await sb
       .from('clinics')
       .update({ last_closed_date: todayDateStr(), closed_at: new Date().toISOString() })
@@ -2505,7 +2535,7 @@
   // number on screen is exactly what the button acts on.
   async function getTodayCloseoutCounts() {
     const clinicId = await ensureClinicContext();
-    if (!clinicId) return { stillBooked: 0, noShows: 0 };
+    if (!clinicId) return { stillBooked: 0, stillWaiting: 0, inConsult: 0, noShows: 0 };
     const today = todayDateStr();
     const count = async (status, dateColumn) => {
       const { count: n, error } = await sb
@@ -2517,8 +2547,11 @@
       if (error) throw error;
       return n || 0;
     };
-    const [booked, skipped, noShows] = await Promise.all([count('booked'), count('skipped', 'token_date'), count('no_show')]);
-    return { stillBooked: booked + skipped, noShows };
+    // No-shows are counted by the visit's day (token_date), so walk-ins marked no-show are included too.
+    const [booked, skipped, waiting, inConsult, noShows] = await Promise.all([
+      count('booked'), count('skipped', 'token_date'), count('waiting', 'token_date'), count('in_consult', 'token_date'), count('no_show', 'token_date'),
+    ]);
+    return { stillBooked: booked + skipped, stillWaiting: waiting, inConsult, noShows };
   }
 
   async function reopenDay() {
@@ -3876,6 +3909,7 @@
     addDoctor,
     updateDoctor,
     setDoctorActive,
+    countOpenPatientsForDoctor,
     doctorLabel,
     passwordStrength,
     attachPasswordMeter,

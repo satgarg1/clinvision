@@ -188,7 +188,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=153"></script>
+  <script src="clinic-data.js?v=154"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -815,7 +815,9 @@
       }
       function formatToken(p, ranks) {
         if (!p || p.tokenNumber == null) return '·';
-        if (p.type === 'walkin') return 'W' + (ranks.get(p.id) || '?');
+        // The number the patient was given (and sees on their own page): W1 is token 100001, and it never changes
+        // when another walk-in is removed or moved. The rank is only a fallback for walk-ins from before that numbering.
+        if (p.type === 'walkin') return 'W' + (p.tokenNumber > 100000 ? p.tokenNumber - 100000 : (ranks.get(p.id) || '?'));
         return '#' + p.tokenNumber;
       }
 
@@ -1122,6 +1124,9 @@
             || (!!dateInput && bookedDate !== (p.bookedDate || ''));
           if (p.status === 'booked' && !bookedTime) { showError('Pick a time.'); return; }
           if (scheduleChanged) {
+            // Only a booking that has not arrived yet can be moved to another day: a patient who is waiting, was seen,
+            // skipped or marked a no-show would otherwise end up on another day's list with no way to be marked arrived.
+            if (p.status !== 'booked' && !!dateInput && bookedDate !== (p.bookedDate || '')) { showError('The date can only be changed for a patient who has not arrived yet.'); return; }
             if (dateInput && !bookedDate) { showError('Appointment date is required.'); return; }
             if (!bookedTime) { showError('Pick a time.'); return; }
             const bookedDateReason = dateInput ? closureReason(bookedDate, doctorId) : null;
@@ -1629,11 +1634,14 @@
             return;
           }
           const avail = await Qlinic.getSlotAvailability(doctorId, date, time);
-          if (avail && avail.isFull && !(await Qlinic.confirmDialog({
-            message: `The ${Qlinic.formatTime(Qlinic.parseTime(avail.windowStart))}–${Qlinic.formatTime(Qlinic.parseTime(avail.windowEnd))} slot already has ${avail.count} patients booked (max ${avail.capacity}). ${avail.suggestion ? `The next open slot is ${Qlinic.formatTime(Qlinic.parseTime(avail.suggestion))}.` : 'No later slot that day has room.'}`,
-            confirmLabel: 'Add at requested time',
-            cancelLabel: 'Cancel',
-          }))) {
+          if (avail && avail.isFull) {
+            // The database refuses a booking into a full slot, so there is no "add anyway": pick another time.
+            await Qlinic.confirmDialog({
+              title: 'This time slot is full',
+              message: `The ${Qlinic.formatTime(Qlinic.parseTime(avail.windowStart))}–${Qlinic.formatTime(Qlinic.parseTime(avail.windowEnd))} slot already has ${avail.count} patients booked (max ${avail.capacity}). ${avail.suggestion ? `The next open slot is ${Qlinic.formatTime(Qlinic.parseTime(avail.suggestion))}.` : 'No later slot that day has room.'} Please pick another time.`,
+              confirmLabel: 'OK, pick another time',
+              cancelLabel: 'Close',
+            });
             return;
           }
           let addResult;
@@ -1843,15 +1851,30 @@
       document.getElementById('pDoctor').addEventListener('change', checkFollowUpHint);
       document.getElementById('pDate').addEventListener('change', checkFollowUpHint);
 
-      const [clinic, closures, doctorHolidays] = await Promise.all([Qlinic.getClinic(), Qlinic.getClinicClosures(), Qlinic.getDoctorHolidays()]);
-      waClinic = clinic;
-      if (clinic) {
-        if (clinic.opening_time) clinicOpenMin = Qlinic.parseTime(clinic.opening_time);
-        if (clinic.closing_time) clinicCloseMin = Qlinic.parseTime(clinic.closing_time);
-        clinicWeeklyOffDays = clinic.weekly_off_days || [];
+      // Hours, weekly off days, closed dates and doctor leave. Read again whenever something changes, so a holiday
+      // an admin adds while this page is open is respected without a reload.
+      function applyScheduleData(clinic, closures, doctorHolidays) {
+        waClinic = clinic;
+        if (clinic) {
+          if (clinic.opening_time) clinicOpenMin = Qlinic.parseTime(clinic.opening_time);
+          if (clinic.closing_time) clinicCloseMin = Qlinic.parseTime(clinic.closing_time);
+          clinicWeeklyOffDays = clinic.weekly_off_days || [];
+        }
+        clinicClosureByDate = Object.fromEntries(closures.map((c) => [c.date, c.note]));
+        doctorHolidayByKey = Object.fromEntries(doctorHolidays.map((h) => [`${h.doctorId}::${h.date}`, h.note]));
       }
-      clinicClosureByDate = Object.fromEntries(closures.map((c) => [c.date, c.note]));
-      doctorHolidayByKey = Object.fromEntries(doctorHolidays.map((h) => [`${h.doctorId}::${h.date}`, h.note]));
+      async function refreshScheduleData() {
+        try {
+          const [freshClinic, freshClosures, freshHolidays] = await Promise.all([Qlinic.getClinic(true), Qlinic.getClinicClosures(), Qlinic.getDoctorHolidays()]);
+          applyScheduleData(freshClinic, freshClosures, freshHolidays);
+          updateClosedDayHint();
+          updateDoctorClosedHint();
+        } catch (e) { /* keep what is already loaded */ }
+      }
+      {
+        const [clinic, closures, doctorHolidays] = await Promise.all([Qlinic.getClinic(), Qlinic.getClinicClosures(), Qlinic.getDoctorHolidays()]);
+        applyScheduleData(clinic, closures, doctorHolidays);
+      }
       // A reception PC left on overnight otherwise keeps showing yesterday:
       // the queue view date and the booking date are set once at load. When
       // the day changes, move whatever was on "today" forward to the new one.
@@ -1883,6 +1906,7 @@
       renderQueues();
 
       Qlinic.onLiveChange(() => {
+        refreshScheduleData();
         renderSearch();
         renderQueues();
       });

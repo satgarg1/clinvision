@@ -150,7 +150,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=153"></script>
+  <script src="clinic-data.js?v=154"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -434,6 +434,25 @@
       }
 
       async function doSetDoctorActive(id, isActive) {
+        if (!isActive) {
+          // Patients still booked, waiting or with this doctor would vanish from every staff screen.
+          let openCount = 0;
+          try {
+            openCount = await Qlinic.countOpenPatientsForDoctor(id);
+          } catch (err) {
+            showToast('Could not check this doctor\'s patients right now. Please try again.');
+            return;
+          }
+          if (openCount > 0) {
+            await Qlinic.confirmDialog({
+              title: 'This doctor still has patients',
+              message: `${openCount} patient${openCount === 1 ? ' is' : 's are'} booked for today or later, waiting, or with this doctor. Finish the visits, mark no-shows, or move the bookings to another doctor in Reception first, then deactivate.`,
+              confirmLabel: 'OK',
+              cancelLabel: 'Close',
+            });
+            return;
+          }
+        }
         if (!isActive && !(await Qlinic.confirmDialog({
           title: 'Deactivate this doctor?',
           message: 'Are you sure you want to deactivate them?\nTheir login stops working, and they\'re removed from Reception, Doctor View, and the display board. Past patient records stay untouched.',
