@@ -2136,13 +2136,19 @@
     }));
   }
 
-  async function callNextPatient(doctorId) {
+  // expectedCurrentId: the patient the screen shows as "Now serving" (null when it shows nobody). When it is
+  // given and the server sees someone else, nothing is changed, so a stale screen cannot finish a patient the
+  // doctor has not seen. Leave it out to act on whoever is in consultation now.
+  async function callNextPatient(doctorId, expectedCurrentId) {
     const today = todayDateStr();
     const [doctor, mine] = await Promise.all([
       getDoctor(doctorId),
       fetchPatientsForDoctorAndDate(doctorId, today),
     ]);
     const current = mine.find((p) => p.status === 'in_consult');
+    if (expectedCurrentId !== undefined && (current ? current.id : null) !== expectedCurrentId) {
+      throw new Error('The queue changed on another screen. Please check it and try again.');
+    }
     if (current) {
       const doneAt = new Date();
       const updatePayload = { status: 'done', done_at: doneAt.toISOString() };
@@ -2156,6 +2162,8 @@
     const waiting = mine.filter((p) => p.status === 'waiting').sort((a, b) => compareQueueOrder(a, b, doctor));
     if (waiting.length === 0) return { called: false };
     const { data: called, error } = await sb.from('patients').update({ status: 'in_consult', called_at: new Date().toISOString() }).eq('id', waiting[0].id).eq('status', 'waiting').select('id');
+    // 23505: the database allows one patient in consultation per doctor, so a second screen lost the race.
+    if (error && error.code === '23505') throw new Error('The queue changed on another screen. Please check it and try again.');
     if (error) throw error;
     if (!called || !called.length) throw new Error('The queue changed on another screen. Please check it and try again.');
     return { called: true, patientId: waiting[0].id, name: waiting[0].name };

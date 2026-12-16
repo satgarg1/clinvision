@@ -310,7 +310,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=151"></script>
+  <script src="clinic-data.js?v=152"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -1230,7 +1230,7 @@
             });
             if (isDone) {
               try {
-                await Qlinic.finishCurrentPatient(currentDoctorId());
+                await Qlinic.finishCurrentPatient(currentDoctorId(), currentQueue.nowServing.id);
                 render();
               } catch (err) {
                 showToast(err.message || 'Could not update the queue');
@@ -1314,12 +1314,18 @@
       // unseen, and call the one after. render() only re-disables these
       // buttons after the round trip, which is too late.
       let queueActionBusy = false;
+      // The patient this screen shows as "Now serving" (null when nobody), so an action only acts on what the
+      // doctor is looking at; undefined when the screen has not loaded yet.
+      function shownServingId() {
+        if (!currentQueue) return undefined;
+        return currentQueue.nowServing ? currentQueue.nowServing.id : null;
+      }
       document.getElementById('callNextBtn').addEventListener('click', async () => {
         if (queueActionBusy) return;
         queueActionBusy = true;
         try {
-          const result = await Qlinic.callNextPatient(currentDoctorId());
-          render();
+          const result = await Qlinic.callNextPatient(currentDoctorId(), shownServingId());
+          await render();
           if (result.called) flashCallConfirm();
           else showToast('No one is waiting in the queue');
         } catch (err) {
@@ -1333,8 +1339,8 @@
         if (queueActionBusy) return;
         queueActionBusy = true;
         try {
-          await Qlinic.finishCurrentPatient(currentDoctorId());
-          render();
+          await Qlinic.finishCurrentPatient(currentDoctorId(), shownServingId() || undefined);
+          await render();
           showToast('Visit marked as done');
         } catch (err) {
           showToast(err.message || 'Could not update the queue');

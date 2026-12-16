@@ -295,7 +295,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=151"></script>
+  <script src="clinic-data.js?v=152"></script>
   <script>
     (async function () {
       const urlParams = new URLSearchParams(location.search);
@@ -307,9 +307,13 @@
       // survives a refresh reliably; the session still expires
       // server-side after 4 hours regardless of what the client holds.
       const SESSION_STORAGE_KEY = 'clinvision_display_session_id';
-      let publicSessionId = urlParams.get('session') || localStorage.getItem(SESSION_STORAGE_KEY) || null;
       const scannedClinicId = urlParams.get('clinic');
       const scannedDailyCode = urlParams.get('daily');
+      // A freshly scanned QR always wins over a session stored from an earlier scan (an old or another
+      // clinic's session would otherwise hide the new code).
+      let publicSessionId = (scannedClinicId && scannedDailyCode)
+        ? null
+        : (urlParams.get('session') || localStorage.getItem(SESSION_STORAGE_KEY) || null);
       let isPublicMode = !!publicSessionId;
 
       if (!isPublicMode && !(scannedClinicId && scannedDailyCode)) {
