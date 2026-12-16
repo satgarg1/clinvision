@@ -7,6 +7,7 @@ zine2riV
 !guides/*.pdf
 *.docx
 *.jpg
+!tools/*.jpg
 QLINIC~2/
 app/
 styles/

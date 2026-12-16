@@ -108,8 +108,7 @@ never edit a migration that's already shipped, always add a new numbered one.
 
 ## ABDM/ABHA integration - a second, separate deploy path
 
-`supabase/functions/` (added for ABDM/ABHA integration - see
-`plans/robust-questing-walrus.md` for the full scope) is **not** part
+`supabase/functions/` (added for ABDM/ABHA integration) is **not** part
 of the static-site deploy above. Every other change in this repo ships
 by editing a file, bumping its cache-bust `?v=N` if it's a shared
 file, and pushing to `main` - GitHub Pages builds the rest
@@ -127,8 +126,11 @@ automatically. Edge Functions don't work that way:
   Edge Function secrets, set via:
   ```bash
   supabase secrets set ABDM_CLIENT_ID=... ABDM_CLIENT_SECRET=... \
-    ABDM_BASE_URL=https://dev.abdm.gov.in/gateway ABDM_MOCK=true
+    ABDM_BASE_URL=https://dev.abdm.gov.in/gateway ABDM_MOCK=true \
+    ABDM_GATEWAY_AUTH_TOKEN=...
   ```
+  `ABDM_GATEWAY_AUTH_TOKEN` is the shared secret the six `hip-*` callback
+  functions require; without it they answer with an error on every call.
   never in `clinic-config.js` or any database table - unlike the
   Supabase anon key (deliberately public, protected by RLS), these are
   genuinely sensitive and only ever injected into the Edge Functions
@@ -147,7 +149,7 @@ automatically. Edge Functions don't work that way:
   which needs a real channel to get an OTP to a patient.
 - ABDM Milestone D (real sandbox wiring, live `ABDM_MOCK=false` traffic) -
   blocked on completing NHA's bridge registration, which only the clinic's
-  own business entity can do (see `plans/robust-questing-walrus.md`).
+  own business entity can do.
 - M3 (HIU - pulling other providers' records into Qlinic) and M4 (NHCX
   insurance claims) aren't planned - they don't fit a queue/billing tool's
   job.

@@ -196,7 +196,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=156"></script>
+  <script src="clinic-data.js?v=157"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -289,6 +289,11 @@
       function isValidPhone(value) {
         return /^[0-9]{10}$/.test(value);
       }
+      // Arriving from Billing Audit for a visit that has no phone number on record: the bill is tied to that visit.
+      let linkedPatientId = (() => {
+        const id = new URLSearchParams(window.location.search).get('patientId') || '';
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
+      })();
 
       document.getElementById('bName').addEventListener('input', function () {
         this.value = this.value.replace(/[0-9]/g, '');
@@ -445,6 +450,7 @@
       ['input', 'change'].forEach((evt) => document.getElementById('billingForm').addEventListener(evt, () => { billRequestId = null; }));
       function resetForm() {
         billRequestId = null;
+        linkedPatientId = null; // the next bill is not tied to the visit that was just billed
         document.getElementById('billingForm').reset();
         document.getElementById('bDate').value = Qlinic.getTodayDate();
         document.getElementById('lookupHint').textContent = '';
@@ -457,7 +463,8 @@
       document.getElementById('billingForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const phone = document.getElementById('bPhone').value.trim();
-        if (!isValidPhone(phone)) {
+        const billsLinkedVisit = !!linkedPatientId && !phone;
+        if (!billsLinkedVisit && !isValidPhone(phone)) {
           const hint = document.getElementById('lookupHint');
           hint.textContent = 'Enter a valid 10-digit phone number before printing.';
           hint.className = 'slot-hint error';
@@ -478,18 +485,18 @@
           // visit, no invoice" and create a duplicate bill for a visit that
           // is already billed. The typed name picks the right person when
           // family members share one phone number.
-          const freshMatch = await Qlinic.getBillingPatientLookup(phone, invoiceDate, {
+          const freshMatch = billsLinkedVisit ? null : await Qlinic.getBillingPatientLookup(phone, invoiceDate, {
             strict: true,
             name: document.getElementById('bName').value,
           });
-          currentPatientId = (freshMatch && freshMatch.todayPatientId) || null;
+          currentPatientId = billsLinkedVisit ? linkedPatientId : ((freshMatch && freshMatch.todayPatientId) || null);
           currentInvoiceId = (freshMatch && freshMatch.todayInvoiceId) || null;
           if (freshMatch && freshMatch.todayVisitDate) {
             invoiceDate = freshMatch.todayVisitDate;
             document.getElementById('bDate').value = invoiceDate;
           }
 
-          const hasAppointment = await Qlinic.hasAppointmentOnDate(phone, invoiceDate);
+          const hasAppointment = billsLinkedVisit ? true : await Qlinic.hasAppointmentOnDate(phone, invoiceDate);
           if (!hasAppointment) {
             const proceed = await Qlinic.confirmDialog({
               title: 'No appointment found',
@@ -584,7 +591,13 @@
           document.getElementById('bDate').value = preDate;
         }
         if (prePhone) await checkPhoneLookup();
-        if (preName || prePhone) updateSubmitEnabled();
+        if (linkedPatientId && !prePhone) {
+          currentPatientId = linkedPatientId;
+          const hint = document.getElementById('lookupHint');
+          hint.textContent = 'This visit has no phone number on record, so the bill is tied to the visit itself. Leave the phone empty.';
+          hint.className = 'slot-hint';
+        }
+        if (preName || prePhone || linkedPatientId) updateSubmitEnabled();
       }
     })();
   </script>

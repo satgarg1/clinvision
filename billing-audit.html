@@ -115,7 +115,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=156"></script>
+  <script src="clinic-data.js?v=157"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -267,6 +267,8 @@
         if (p.phone) q.set('phone', p.phone);
         if (p.name) q.set('name', p.name);
         if (p.tokenDate) q.set('date', p.tokenDate);
+        // The visit itself, so a patient with no phone number can still be billed and cleared from this list.
+        if (p.id) q.set('patientId', p.id);
         return `billing-consultation.html?${q.toString()}`;
       }
 

@@ -217,11 +217,12 @@
 
         <div class="tool-card">
           <p class="tool-card-title">Blood Pressure Categories</p>
-          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#22c55e;"></span><span class="lbl" style="color:#16a34a;">Normal</span></div><span class="rng">Below 120/80</span></div>
-          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#f59e0b;"></span><span class="lbl" style="color:#d97706;">Elevated</span></div><span class="rng">120&ndash;129/&lt;80</span></div>
-          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#ea580c;"></span><span class="lbl" style="color:#ea580c;">High BP (Stage 1)</span></div><span class="rng">130&ndash;139/80&ndash;89</span></div>
-          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#dc2626;"></span><span class="lbl" style="color:#dc2626;">High BP (Stage 2)</span></div><span class="rng">140+/90+</span></div>
-          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#b91c1c;"></span><span class="lbl" style="color:#b91c1c;">Hypertensive Crisis</span></div><span class="rng">Above 180/120</span></div>
+          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#22c55e;"></span><span class="lbl" style="color:#16a34a;">Normal</span></div><span class="rng">90&ndash;119 and 60&ndash;79</span></div>
+          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#f59e0b;"></span><span class="lbl" style="color:#d97706;">Elevated</span></div><span class="rng">120&ndash;129 and below 80</span></div>
+          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#ea580c;"></span><span class="lbl" style="color:#ea580c;">High BP (Stage 1)</span></div><span class="rng">130&ndash;139 or 80&ndash;89</span></div>
+          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#dc2626;"></span><span class="lbl" style="color:#dc2626;">High BP (Stage 2)</span></div><span class="rng">140+ or 90+</span></div>
+          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#b91c1c;"></span><span class="lbl" style="color:#b91c1c;">Hypertensive Crisis</span></div><span class="rng">Above 180 or above 120</span></div>
+          <div class="tool-cat-row"><div style="display:flex;align-items:center;gap:9px;"><span class="bar" style="background:#2563eb;"></span><span class="lbl" style="color:#2563eb;">Low BP</span></div><span class="rng">Below 90 or below 60</span></div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;margin-top:22px;">
             <div style="display:flex;align-items:center;gap:7px;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--tool-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.8Z"/></svg>
@@ -235,7 +236,7 @@
       <!-- 7-DAY TRACKER panel -->
       <div class="tool-grid" id="panelTrack" style="display:none;grid-template-columns:1fr;">
         <div class="tool-card">
-          <p class="tool-card-title">Your 7-Day Log</p>
+          <p class="tool-card-title">Your Last 7 Readings</p>
           <div id="bpChartWrap" style="display:grid;grid-template-columns:repeat(7,1fr);gap:10px;align-items:end;height:160px;margin-bottom:8px;"></div>
           <p id="bpEmptyLog" style="margin:0;font-size:13px;color:var(--grey-500);text-align:center;">No readings logged yet &mdash; use Check Now to add your first one.</p>
           <button type="button" class="tool-link-btn" id="bpClearBtn" style="margin-top:10px;">Clear log</button>
@@ -266,15 +267,23 @@
   var LS_KEY = 'cv_bp_log';
 
   function classify(sys, dia) {
-    if (sys > 180 || dia > 120) return { label: 'Hypertensive Crisis', color: '#b91c1c', msg: 'This reading needs urgent medical attention. Please contact a doctor or emergency services right away.' };
+    if (sys > 180 || dia > 120) return { label: 'Hypertensive Crisis', color: '#b91c1c', msg: 'This reading needs urgent medical attention. Please contact a doctor or emergency services right away. If you also have chest pain, shortness of breath, a severe headache, weakness, confusion or trouble speaking, call 112 now.' };
     if (sys >= 140 || dia >= 90) return { label: 'High BP (Stage 2)', color: '#dc2626', msg: 'This is in the Stage 2 high blood pressure range. Please consult a doctor soon.' };
     if (sys >= 130 || dia >= 80) return { label: 'High BP (Stage 1)', color: '#ea580c', msg: 'This is in the Stage 1 high blood pressure range. Lifestyle changes and a doctor visit are recommended.' };
     if (sys >= 120) return { label: 'Elevated', color: '#d97706', msg: 'Your blood pressure is slightly above normal. Small lifestyle changes can help bring it down.' };
+    if (sys < 90 || dia < 60) return { label: 'Low BP', color: '#2563eb', msg: 'This reading is lower than usual. If you feel dizzy, faint, weak or unwell, please see a doctor soon. Otherwise rest, check again later, and mention it to your doctor if it stays low.' };
     return { label: 'Normal', color: '#16a34a', msg: 'Your blood pressure is within the normal range. Keep up the good work!' };
   }
 
   function loadLog() {
-    try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch (e) { return []; }
+    try {
+      var parsed = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+      if (!Array.isArray(parsed)) return [];
+      // Only well-formed readings are kept (nothing from storage is trusted as styling).
+      return parsed.filter(function (r) {
+        return r && typeof r.sys === 'number' && typeof r.dia === 'number' && /^#[0-9a-f]{6}$/i.test(String(r.color || ''));
+      });
+    } catch (e) { return []; }
   }
   function saveLog(log) {
     try { localStorage.setItem(LS_KEY, JSON.stringify(log)); } catch (e) {}
@@ -285,7 +294,7 @@
   var today = new Date();
   function pad2(n) { return String(n).padStart(2, '0'); }
   var todayStr = today.getFullYear() + '-' + pad2(today.getMonth() + 1) + '-' + pad2(today.getDate());
-  var roundedMin = Math.round((today.getHours() * 60 + today.getMinutes()) / 30) * 30;
+  var roundedMin = Math.min(Math.round((today.getHours() * 60 + today.getMinutes()) / 30) * 30, 23 * 60 + 30);
   var nowTimeVal = pad2(Math.floor(roundedMin / 60) % 24) + ':' + pad2(roundedMin % 60);
 
   var bpCal = ToolCalendar.init({
@@ -302,6 +311,11 @@
     var dia = parseInt(diaEl.value, 10);
     var sysOk = sys >= 40 && sys <= 300;
     var diaOk = dia >= 20 && dia <= 200;
+    // The top (systolic) number is always the higher one; swapped boxes would otherwise be read as a crisis.
+    var orderOk = !(sysOk && diaOk) || sys > dia;
+    var sysErrEl = document.getElementById('bpSysErr');
+    sysErrEl.textContent = orderOk ? 'Enter a number between 40 and 300.' : 'The top number must be higher than the bottom number. Please check you did not swap them.';
+    if (!orderOk) sysOk = false;
     document.getElementById('bpSysErr').classList.toggle('show', !sysOk);
     sysEl.classList.toggle('err', !sysOk);
     document.getElementById('bpDiaErr').classList.toggle('show', !diaOk);

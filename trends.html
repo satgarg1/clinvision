@@ -91,7 +91,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=156"></script>
+  <script src="clinic-data.js?v=157"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -475,7 +475,7 @@
           if (n <= 40) pts.forEach(([x, y]) => { g += `<circle pointer-events="none" class="in-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" stroke="${o.lineColor || C.teal}" stroke-width="2"/>`; });
         }
         pickLabelIdx(n).forEach((i) => { g += `<text class="in-tx" x="${(L + i * cw + cw / 2).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="11.5">${esc(labels[i])}</text>`; });
-        g += hoverCols(evenSpans(n, L, cw), T, H, B, (i) => `${(o.tips && o.tips[i]) || labels[i]}\n${o.barName ? o.barName + ': ' : ''}${tipFmt(bars[i])}${hasLine ? `\n${o.lineName || 'Average'}: ${tipFmt(line[i])}` : ''}`);
+        g += hoverCols(evenSpans(n, L, cw), T, H, B, (i) => `${(o.tips && o.tips[i]) || labels[i]}\n${o.barName ? o.barName + ': ' : ''}${bars[i] == null ? 'No data' : tipFmt(bars[i])}${hasLine ? `\n${o.lineName || 'Average'}: ${tipFmt(line[i])}` : ''}`);
         return `<svg viewBox="0 0 ${W} ${H}" width="100%" class="in-svg" role="img" aria-label="${esc(o.aria || 'Chart')}">${g}</svg>`;
       }
       function donut(parts, bigText, smallText, size = 210, stroke = 34) {
@@ -792,7 +792,7 @@
           const e = wk < clipEnd ? wk : clipEnd;
           return s === e ? dayMonth(s) : `${dayMonth(s)} to ${dayMonth(e)}`;
         };
-        return { keys, tips: keys.map(tipFor), labels: keys.map((k) => bucketLabelFor(k, gran)), seen: keys.map((k) => seenMap[k]), revenue: keys.map((k) => revMap[k]), wait: keys.map((k) => (waitMap[k].length ? Math.round(mean(waitMap[k])) : 0)) };
+        return { keys, tips: keys.map(tipFor), labels: keys.map((k) => bucketLabelFor(k, gran)), seen: keys.map((k) => seenMap[k]), revenue: keys.map((k) => revMap[k]), wait: keys.map((k) => (waitMap[k].length ? Math.round(mean(waitMap[k])) : null)) };
       }
       // The line on trend charts: an average of the last few bars, so quiet and busy days do not hide the direction.
       const AVG_WINDOW = { day: 7, week: 4, month: 3 };
@@ -1134,7 +1134,10 @@
       function ensureHistory() {
         const key = histKey(D.range);
         if (historyLoadingKey === key) return;
-        if (historyCache && historyCache.key === key && (historyCache.ok || Date.now() - historyCache.at < 30000)) return;
+        // A loaded set is used for 5 minutes (a page left open for hours would otherwise keep old numbers); a failed
+        // load is tried again after 30 seconds.
+        if (historyCache && historyCache.key === key && Date.now() - historyCache.at < (historyCache.ok ? 5 * 60000 : 30000)) return;
+        dirCache = null;
         loadHistory(D.range);
       }
       // Everything the Patients charts need beyond the period itself: visits just before and after it

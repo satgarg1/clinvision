@@ -8,7 +8,7 @@
 -- added, etc.), both transactions can read the same max before either
 -- commits, so both compute the same "next" number — two different
 -- patients end up with the identical token, which is exactly what was
--- seen live (two of Rajeev Gupta's patients both showing #2).
+-- seen live (two patients of one clinic both showing #2).
 --
 -- Fix: take a transaction-scoped advisory lock keyed on (doctor_id,
 -- token_date) before reading the max. The lock forces any concurrent

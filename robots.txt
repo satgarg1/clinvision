@@ -7,6 +7,10 @@ Allow: /about-us
 Allow: /about-us.html
 Allow: /contact
 Allow: /contact.html
+Allow: /privacy
+Allow: /privacy.html
+Allow: /terms
+Allow: /terms.html
 Allow: /solo-practice
 Allow: /solo-practice.html
 Allow: /solo-practice.png
@@ -15,6 +19,10 @@ Allow: /multi-doctor-clinics.html
 Allow: /multi-doctor-clinics.png
 Allow: /styles.css
 Allow: /mkt-nav.js
+Allow: /tool-calendar.js
+Allow: /tool-timepicker.js
+Allow: /clinvision-icon-mark.png
+Allow: /contact-illustration.png
 Allow: /clinic-config.js
 Allow: /sitemap.xml
 Allow: /25d2654713bf95ebb0349171bd808c3d.txt
@@ -40,6 +48,10 @@ Allow: /about-us
 Allow: /about-us.html
 Allow: /contact
 Allow: /contact.html
+Allow: /privacy
+Allow: /privacy.html
+Allow: /terms
+Allow: /terms.html
 Allow: /solo-practice
 Allow: /solo-practice.html
 Allow: /solo-practice.png
@@ -48,6 +60,10 @@ Allow: /multi-doctor-clinics.html
 Allow: /multi-doctor-clinics.png
 Allow: /styles.css
 Allow: /mkt-nav.js
+Allow: /tool-calendar.js
+Allow: /tool-timepicker.js
+Allow: /clinvision-icon-mark.png
+Allow: /contact-illustration.png
 Allow: /clinic-config.js
 Allow: /sitemap.xml
 Allow: /25d2654713bf95ebb0349171bd808c3d.txt

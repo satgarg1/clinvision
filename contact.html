@@ -168,7 +168,7 @@
                 </div>
                 <div class="field">
                   <label for="cPhone">Phone number</label>
-                  <input type="tel" id="cPhone" placeholder="10-digit mobile number" inputmode="numeric" maxlength="10" required />
+                  <input type="tel" id="cPhone" placeholder="10-digit mobile number" inputmode="numeric" required />
                 </div>
               </div>
               <div class="field">
@@ -196,6 +196,7 @@
                 <label for="cNote">Anything specific you'd like to ask? <span style="font-weight:400;">(optional)</span></label>
                 <input type="text" id="cNote" placeholder="Tell us a bit more"  maxlength="2000" />
               </div>
+              <p style="margin:0 0 12px; font-size:12.5px; color:var(--grey-500, #6b7280); line-height:1.5;">We use these details only to reply to you about ClinVision. See our <a href="/privacy">Privacy Policy</a>.</p>
               <button type="submit" class="btn btn-accent btn-large" id="contactSubmitBtn">Send</button>
             </form>
           </div>
@@ -221,7 +222,10 @@
     });
 
     document.getElementById('cPhone').addEventListener('input', function () {
-      this.value = this.value.replace(/\D/g, '').slice(0, 10);
+      var digits = this.value.replace(/\D/g, '');
+      // A number pasted with the country code (+91 98777 82986, 0091..., or a leading 0) is cut down to the 10 digits.
+      if (digits.length > 10) digits = digits.replace(/^(0091|91|0)/, '');
+      this.value = digits.slice(0, 10);
     });
 
     const sb = supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
@@ -251,8 +255,8 @@
         errorEl.style.display = 'block';
         return;
       }
-      if (phone.length !== 10) {
-        errorEl.textContent = 'Phone number should be exactly 10 digits.';
+      if (!/^[6-9][0-9]{9}$/.test(phone)) {
+        errorEl.textContent = 'Please enter a 10-digit mobile number (it starts with 6, 7, 8 or 9).';
         errorEl.style.display = 'block';
         return;
       }
@@ -267,7 +271,12 @@
 
       if (error) {
         console.error('contact_enquiries insert failed:', error);
-        errorEl.textContent = "Something went wrong sending that. Please try WhatsApp or email above instead.";
+        const reason = String(error.message || '');
+        // Already sent: the earlier message is with us, so this is a success for the visitor.
+        if (/already have your details/i.test(reason)) { showSuccess(); return; }
+        errorEl.textContent = /too many/i.test(reason)
+          ? 'We are getting a lot of messages right now. Please try again in a few minutes, or message us on WhatsApp.'
+          : "Something went wrong sending that. Please try WhatsApp or email above instead.";
         errorEl.style.display = 'block';
         submitBtn.disabled = false;
         submitBtn.textContent = 'Send';

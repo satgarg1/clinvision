@@ -157,7 +157,7 @@
           </button>
           <div class="tool-note" style="background:#eff6ff;">
             <svg viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg>
-            <p style="color:#475569;">This is a general guide. <span style="text-decoration:underline;">Always follow your doctor's advice.</span></p>
+            <p style="color:#475569;">This is a general guide that ties doses to meals. <span style="text-decoration:underline;">Always follow your doctor's advice</span>, and for a medicine that must be taken exactly every 6 or 8 hours (many antibiotics), use the times your doctor or pharmacist gave you.</p>
           </div>
         </div>
 
@@ -173,14 +173,6 @@
           <div id="scheduleList"></div>
           <p id="scheduleEmpty" style="margin:8px 0 0;font-size:13px;color:var(--grey-500);text-align:center;">Add a medicine and press Create My Schedule.</p>
 
-          <div class="tool-result-row" style="background:var(--tool-tint);margin-top:14px;">
-            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
-            <div class="t">
-              <p class="ttl">Set reminders</p>
-              <p class="dsc">Get notified on time, every time.</p>
-            </div>
-            <svg class="go" viewBox="0 0 20 20" fill="none"><path d="M7.5 5L12.5 10L7.5 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
         </div>
       </div>
 
@@ -206,6 +198,11 @@
   var rowsWrap = document.getElementById('medRows');
   var rowCount = 0;
 
+  // Anything the user typed is shown as plain text, never as page markup.
+  function esc(text) {
+    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
   function addRow(name, dosage, freq, food) {
     rowCount++;
     var id = 'row' + rowCount;
@@ -213,12 +210,14 @@
     row.className = 'tool-med-row';
     row.id = id;
     row.innerHTML =
-      '<input type="text" placeholder="e.g. Metformin" value="' + (name || '') + '" class="medName">' +
-      '<input type="text" placeholder="e.g. 500 mg" value="' + (dosage || '') + '" class="medDosage">' +
+      '<input type="text" placeholder="e.g. Metformin" value="' + esc(name || '') + '" class="medName">' +
+      '<input type="text" placeholder="e.g. 500 mg" value="' + esc(dosage || '') + '" class="medDosage">' +
       '<select class="medFreq">' +
         '<option value="1"' + (freq === '1' ? ' selected' : '') + '>Once daily</option>' +
         '<option value="2"' + (!freq || freq === '2' ? ' selected' : '') + '>Twice daily</option>' +
         '<option value="3"' + (freq === '3' ? ' selected' : '') + '>Thrice daily</option>' +
+        '<option value="4"' + (freq === '4' ? ' selected' : '') + '>Four times daily</option>' +
+        '<option value="0"' + (freq === '0' ? ' selected' : '') + '>At bedtime</option>' +
       '</select>' +
       '<select class="medFood">' +
         '<option value="after"' + (!food || food === 'after' ? ' selected' : '') + '>After food</option>' +
@@ -242,16 +241,18 @@
 
   document.getElementById('addMedBtn').addEventListener('click', function () { addRow(); });
 
-  var MEALS = { breakfast: { h: 8, m: 0 }, lunch: { h: 13, m: 0 }, dinner: { h: 20, m: 0 } };
+  var MEALS = { breakfast: { h: 8, m: 0 }, lunch: { h: 13, m: 0 }, late: { h: 18, m: 0 }, dinner: { h: 20, m: 0 }, bedtime: { h: 22, m: 0 } };
   // Label depends on the meal AND whether the dose is before/after it, so
   // two medicines both tied to breakfast (one before, one after) read as
   // two different, clearly-timed moments rather than both saying "Morning".
   var LABELS = {
     breakfast: { before: 'Morning', after: 'After Breakfast' },
     lunch: { before: 'Before Lunch', after: 'Afternoon' },
-    dinner: { before: 'Evening', after: 'Night' }
+    late: { before: 'Late Afternoon', after: 'Late Afternoon' },
+    dinner: { before: 'Evening', after: 'Night' },
+    bedtime: { before: 'Bedtime', after: 'Bedtime' }
   };
-  var BUCKET = { Morning: 'amber', 'Before Lunch': 'amber', 'After Breakfast': 'blue', Afternoon: 'blue', Evening: 'indigo', Night: 'indigo' };
+  var BUCKET = { Morning: 'amber', 'Before Lunch': 'amber', 'After Breakfast': 'blue', Afternoon: 'blue', 'Late Afternoon': 'blue', Evening: 'indigo', Night: 'indigo', Bedtime: 'indigo' };
   var ICONS = {
     amber: { bg: '#fffbeb', border: '#fde8c8', chip: '#fef3c7', color: '#d97706', title: '#b45309', svg: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M4.9 4.9l2.1 2.1M2 12h3M4.9 19.1l2.1-2.1M12 22v-3M19.1 19.1l-2.1-2.1M22 12h-3M19.1 4.9l-2.1 2.1"/>' },
     blue: { bg: '#eff6ff', border: '#dbeafe', chip: '#dbeafe', color: '#2563eb', title: '#1d4ed8', svg: '<path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4Z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/>' },
@@ -265,7 +266,8 @@
   }
 
   function offsetMeal(slotKey, meal, food) {
-    var h = meal.h, m = meal.m + (food === 'before' ? -30 : 30);
+    // Bedtime is a fixed time; the other doses sit half an hour before or after the meal.
+    var h = meal.h, m = meal.m + (slotKey === 'bedtime' ? 0 : (food === 'before' ? -30 : 30));
     if (m < 0) { m += 60; h -= 1; }
     if (m >= 60) { m -= 60; h += 1; }
     return { h: h, m: m, label: LABELS[slotKey][food === 'before' ? 'before' : 'after'] };
@@ -287,7 +289,7 @@
       var freq = row.querySelector('.medFreq').value;
       var food = row.querySelector('.medFood').value;
       if (!name) return;
-      var slots = freq === '1' ? ['breakfast'] : freq === '2' ? ['breakfast', 'dinner'] : ['breakfast', 'lunch', 'dinner'];
+      var slots = freq === '0' ? ['bedtime'] : freq === '1' ? ['breakfast'] : freq === '2' ? ['breakfast', 'dinner'] : freq === '4' ? ['breakfast', 'lunch', 'late', 'bedtime'] : ['breakfast', 'lunch', 'dinner'];
       slots.forEach(function (slotKey) {
         var t = offsetMeal(slotKey, MEALS[slotKey], food);
         meds.push({ name: name, dosage: dosage, food: food, h: t.h, m: t.m, label: t.label });
@@ -308,7 +310,7 @@
       row.style.cssText = 'background:' + ic.bg + ';border:1px solid ' + ic.border + ';border-radius:16px;padding:13px 15px;display:flex;align-items:center;gap:12px;';
       row.innerHTML =
         '<div style="width:38px;height:38px;border-radius:12px;background:' + ic.chip + ';display:flex;align-items:center;justify-content:center;flex-shrink:0;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="' + ic.color + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ic.svg + '</svg></div>' +
-        '<div style="flex-grow:1;"><p style="margin:0;font-size:14px;font-weight:700;color:' + ic.title + ';">' + dose.label + ' <span style="color:var(--grey-500);font-weight:600;">&middot; ' + timeLabel(dose.h, dose.m) + '</span></p><p style="margin:2px 0 0;font-size:12.5px;color:#57534e;">' + dose.name + (dose.dosage ? ' ' + dose.dosage : '') + ' &middot; ' + (dose.food === 'before' ? 'Before food' : 'After food') + '</p></div>' +
+        '<div style="flex-grow:1;"><p style="margin:0;font-size:14px;font-weight:700;color:' + ic.title + ';">' + dose.label + ' <span style="color:var(--grey-500);font-weight:600;">&middot; ' + timeLabel(dose.h, dose.m) + '</span></p><p style="margin:2px 0 0;font-size:12.5px;color:#57534e;">' + esc(dose.name) + (dose.dosage ? ' ' + esc(dose.dosage) : '') + ' &middot; ' + (dose.label === 'Bedtime' ? 'At bedtime' : (dose.food === 'before' ? 'Before food' : 'After food')) + '</p></div>' +
         '<input type="checkbox" class="tool-chk">';
       list.appendChild(row);
     });

@@ -148,6 +148,8 @@
             <button type="button" class="tool-pill-opt on" data-v="28">28</button>
             <button type="button" class="tool-pill-opt" data-v="32">32</button>
           </div>
+          <label class="tool-field-label" for="cycleCustom" style="margin-top:12px;">Or type your own (20 to 45 days)</label>
+          <input type="number" id="cycleCustom" min="20" max="45" step="1" inputmode="numeric" placeholder="For example 30" style="width:100%;padding:11px 12px;border:1px solid var(--grey-300, #d4d4d8);border-radius:10px;font-size:14px;box-sizing:border-box;" />
           <button type="button" class="tool-btn" id="calcDueBtn" style="margin-top:18px;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>
             Calculate Due Date
@@ -182,7 +184,7 @@
           </div>
           <div class="tool-note">
             <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></svg>
-            <p>This calculator provides an estimate and may vary based on individual factors.</p>
+            <p>This calculator provides an estimate and may vary based on individual factors. Always confirm your due date and the stage of your pregnancy with your doctor, usually with an ultrasound scan.</p>
           </div>
         </div>
       </div>
@@ -213,6 +215,7 @@
       document.querySelectorAll('#cycleOpts .tool-pill-opt').forEach(function (b) { b.classList.remove('on'); });
       btn.classList.add('on');
       cycleLen = parseInt(btn.dataset.v, 10);
+      var custom = document.getElementById('cycleCustom'); if (custom) custom.value = '';
     });
   });
 
@@ -259,6 +262,7 @@
   document.getElementById('calcDueBtn').addEventListener('click', function () {
     var val = lmpCal.getValue();
     var errEl = document.getElementById('lmpErr');
+    errEl.textContent = 'Pick a date in the past, within the last 9 months.';
     if (!val) { errEl.style.display = 'block'; return; }
     var lmp = new Date(val + 'T00:00:00');
     var now = new Date();
@@ -266,14 +270,23 @@
     if (daysSince < 0 || daysSince > 300) { errEl.style.display = 'block'; return; }
     errEl.style.display = 'none';
 
+    // A longer or shorter cycle moves the due date, so it moves the week you are in by the same number of days.
+    var customCycle = parseInt(document.getElementById('cycleCustom').value, 10);
+    if (document.getElementById('cycleCustom').value !== '') {
+      if (!(customCycle >= 20 && customCycle <= 45)) { errEl.textContent = 'Cycle length must be between 20 and 45 days.'; errEl.style.display = 'block'; return; }
+      cycleLen = customCycle;
+      document.querySelectorAll('#cycleOpts .tool-pill-opt').forEach(function (b) { b.classList.remove('on'); });
+    }
+    var gestationDays = Math.max(0, daysSince - (cycleLen - 28));
     var dueDate = addDays(lmp, 280 + (cycleLen - 28));
-    var weeks = Math.floor(daysSince / 7);
-    var days = daysSince % 7;
+    var weeks = Math.floor(gestationDays / 7);
+    var days = gestationDays % 7;
     var tri = trimesterFor(weeks);
-    var pct = Math.min(100, Math.round((daysSince / 280) * 100));
+    var pct = Math.min(100, Math.round((gestationDays / 280) * 100));
 
     document.getElementById('dueDateOut').textContent = fmtDate(dueDate);
-    document.getElementById('weekOut').innerHTML = 'You are currently <strong style="color:var(--black);">' + weeks + ' weeks, ' + days + ' day' + (days === 1 ? '' : 's') + '</strong> pregnant';
+    document.getElementById('weekOut').innerHTML = 'You are currently <strong style="color:var(--black);">' + weeks + ' weeks, ' + days + ' day' + (days === 1 ? '' : 's') + '</strong> pregnant'
+      + (weeks >= 41 ? '<br><strong style="color:#b91c1c;">You are past 41 weeks. Please contact your doctor today.</strong>' : '');
     document.getElementById('dueProgress').style.width = pct + '%';
     var triRow = document.getElementById('trimesterRow');
     triRow.style.display = 'flex';

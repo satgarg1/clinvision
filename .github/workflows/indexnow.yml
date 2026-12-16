@@ -5,6 +5,9 @@ name: Ping IndexNow
 # for their next scheduled crawl. Runs standalone alongside GitHub Pages'
 # own deploy - it only pings a URL list, it doesn't build or touch the
 # site itself, so it can't break a deploy.
+# The job only sends a web request, so it needs no access to the repository.
+permissions: {}
+
 on:
   push:
     branches: [main]
@@ -16,6 +19,7 @@ on:
       - "solo-practice.html"
       - "multi-doctor-clinics.html"
       - "resources/**"
+      - "tools/**"
       - "sitemap.xml"
 
 jobs:
@@ -41,7 +45,11 @@ jobs:
                 "https://clinvision.in/resources/clinic-management-best-practices",
                 "https://clinvision.in/resources/how-to-manage-opd-queues",
                 "https://clinvision.in/resources/digital-vs-paper-patient-records",
-                "https://clinvision.in/resources/clinic-software-guide"
+                "https://clinvision.in/resources/clinic-software-guide",
+                "https://clinvision.in/tools/blood-pressure-checker",
+                "https://clinvision.in/tools/medicine-timing-planner",
+                "https://clinvision.in/tools/pregnancy-due-date-calculator",
+                "https://clinvision.in/tools/sleep-calculator"
               ]
             }' \
             -w "\nIndexNow responded: %{http_code}\n" \
