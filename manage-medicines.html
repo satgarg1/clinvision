@@ -89,7 +89,7 @@
         <div id="detailItem">
           <div class="detail-grid">
             <div class="panel">
-              <div class="panel-header"><h2>General details</h2><button class="btn-sm" id="editMedicineBtn">Edit item</button></div>
+              <div class="panel-header"><h2>General details</h2><div style="display:flex; gap:8px;"><button class="btn-sm" id="toggleActiveBtn">Mark inactive</button><button class="btn-sm" id="editMedicineBtn">Edit item</button></div></div>
               <div class="kv-row"><span class="k">Generic name</span><span class="v" id="dGenericName"></span></div>
               <div class="kv-row"><span class="k">Manufacturer</span><span class="v" id="dManufacturer"></span></div>
               <div class="kv-row"><span class="k">Form / strength</span><span class="v" id="dFormStrength"></span></div>
@@ -217,7 +217,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=158"></script>
+  <script src="clinic-data.js?v=159"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -322,6 +322,7 @@
         document.getElementById('dBarcode').textContent = m.barcode || '—';
         document.getElementById('dRefNo').textContent = m.referenceNumber || '—';
         document.getElementById('dActive').textContent = m.isActive ? 'Yes' : 'No';
+        document.getElementById('toggleActiveBtn').textContent = m.isActive ? 'Mark inactive' : 'Mark active';
         document.getElementById('dActive').style.color = m.isActive ? 'var(--success)' : 'var(--grey-500)';
         document.getElementById('dMrp').textContent = money(m.mrp);
         document.getElementById('dSellingPrice').textContent = money(m.sellingPrice);
@@ -439,6 +440,29 @@
       }
       document.getElementById('addMedicineBtn').addEventListener('click', () => openMedicineModal(null));
       document.getElementById('editMedicineBtn').addEventListener('click', () => openMedicineModal(currentMedicine));
+      // An inactive medicine no longer shows at the counter or in prescriptions (its stock and history stay).
+      document.getElementById('toggleActiveBtn').addEventListener('click', async () => {
+        if (!currentMedicine) return;
+        const makeActive = !currentMedicine.isActive;
+        const ok = await Qlinic.confirmDialog({
+          title: makeActive ? 'Mark this medicine active?' : 'Mark this medicine inactive?',
+          message: makeActive
+            ? 'It will show again at the pharmacy counter.'
+            : 'It will no longer show at the pharmacy counter, for example because it is discontinued or recalled. Its stock record and past sales stay.',
+          confirmLabel: makeActive ? 'Mark active' : 'Mark inactive',
+          danger: !makeActive,
+        });
+        if (!ok) return;
+        try {
+          await Qlinic.setMedicineActive(currentMedicine.id, makeActive);
+          currentMedicine = await Qlinic.getMedicine(currentMedicine.id);
+          await renderDetail();
+          await reloadList();
+          showToast(makeActive ? 'Medicine marked active' : 'Medicine marked inactive');
+        } catch (err) {
+          showToast(err.message || 'Could not change this medicine.');
+        }
+      });
       document.getElementById('medicineModalCancelBtn').addEventListener('click', () => { document.getElementById('medicineModal').style.display = 'none'; });
       guardedSave('medicineModalSaveBtn', async () => {
         const errEl = document.getElementById('medicineModalError');

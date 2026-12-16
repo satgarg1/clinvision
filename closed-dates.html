@@ -116,7 +116,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=158"></script>
+  <script src="clinic-data.js?v=159"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -302,6 +302,19 @@
         const date = dateInput.value;
         if (!date) { showToast('Pick a date first'); return; }
         if (closures.some((c) => c.date === date)) { showToast('That date is already on the list'); return; }
+        // Patients already booked for that day are not moved or cancelled, so say how many there are first.
+        try {
+          const booked = await Qlinic.countOpenBookingsOnDate(date);
+          if (booked > 0) {
+            const proceed = await Qlinic.confirmDialog({
+              title: 'Patients are already booked that day',
+              message: `${booked} patient${booked === 1 ? ' is' : 's are'} already booked on ${Qlinic.formatDateLabel(date)}. They will not be moved or cancelled; reception will be warned about the closed day. Add it anyway?`,
+              confirmLabel: 'Add closed date',
+              cancelLabel: 'Cancel',
+            });
+            if (!proceed) return;
+          }
+        } catch (err) { /* if the check cannot run, carry on */ }
         try {
           await Qlinic.addClinicClosure({ date, note: noteInput.value.trim() });
         } catch (err) {

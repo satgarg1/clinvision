@@ -189,7 +189,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=158"></script>
+  <script src="clinic-data.js?v=159"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -317,6 +317,20 @@
         renderCart();
       }
       function removeLine(medicineId) { cart = cart.filter((c) => c.medicineId !== medicineId); renderCart(); }
+      // A quantity can be typed (30 loose tablets is one entry, not 30 taps).
+      function setQty(medicineId, typed) {
+        const line = cart.find((c) => c.medicineId === medicineId);
+        if (!line) return;
+        const n = Number(String(typed).trim());
+        if (!Number.isInteger(n) || n < 1) { showToast('Enter a whole number, 1 or more.'); renderCart(); return; }
+        if (n > line.stockQuantity) {
+          showToast(`Only ${line.stockQuantity} ${line.dispenseUnit || 'units'} of ${line.name} left`);
+          line.qty = line.stockQuantity;
+        } else {
+          line.qty = n;
+        }
+        renderCart();
+      }
 
       function cartTotals() {
         let subtotal = 0, tax = 0;
@@ -351,7 +365,7 @@
             <td><div class="med-name" style="font-size:13px;">${Qlinic.escapeHtml(line.name)}</div>
             <div class="med-meta">${money(line.unitPrice)} / ${Qlinic.escapeHtml(line.dispenseUnit || 'unit')}</div></td>
             <td><div class="qty-stepper">
-              <button type="button" data-dec="${line.medicineId}">−</button><span>${line.qty}</span><button type="button" data-inc="${line.medicineId}">+</button>
+              <button type="button" data-dec="${line.medicineId}">−</button><input type="text" inputmode="numeric" class="qty-input" data-qty="${line.medicineId}" value="${line.qty}" aria-label="Quantity" style="width:46px;text-align:center;border:1px solid var(--grey-300, #d4d4d8);border-radius:6px;padding:3px 0;font:inherit;" /><button type="button" data-inc="${line.medicineId}">+</button>
             </div></td>
             <td>${money(line.unitPrice)}</td><td>${line.gstRate}%</td>
             <td style="text-align:right; font-weight:600;">${money(base + lineTax)}</td>
@@ -375,6 +389,11 @@
         if (dec) changeQty(dec.getAttribute('data-dec'), -1);
         if (inc) changeQty(inc.getAttribute('data-inc'), 1);
         if (rm) removeLine(rm.getAttribute('data-remove'));
+      });
+
+      document.getElementById('cartBody').addEventListener('change', (e) => {
+        const input = e.target.closest('input[data-qty]');
+        if (input) setQty(input.getAttribute('data-qty'), input.value);
       });
 
       let patientSearchTimer = null;

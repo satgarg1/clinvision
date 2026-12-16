@@ -323,7 +323,15 @@
     var sleepMin = sParts[0] * 60 + sParts[1];
     var wakeMin = wParts[0] * 60 + wParts[1];
     var diff = wakeMin - sleepMin;
-    if (diff <= 0) diff += 24 * 60;
+    // The same time twice is a mistake, not 24 hours of sleep.
+    if (diff === 0) {
+      document.getElementById('durationEmpty').style.display = 'flex';
+      document.getElementById('durationFilled').style.display = 'none';
+      var emptyMsg = document.querySelector('#durationEmpty p:last-child');
+      if (emptyMsg) emptyMsg.textContent = 'Your sleep time and wake-up time are the same. Please set two different times.';
+      return;
+    }
+    if (diff < 0) diff += 24 * 60;
     var hours = diff / 60;
 
     document.getElementById('durationEmpty').style.display = 'none';
@@ -335,7 +343,9 @@
     if (hours < range.min) {
       badge.textContent = 'Below Recommended';
       badge.style.background = '#d97706';
-      msg.textContent = 'This is a bit short for your age group — try shifting your bedtime earlier.';
+      msg.textContent = hours < 4
+        ? 'That is very little sleep. If this is how you usually sleep and you feel unwell or very tired, please see a doctor.'
+        : 'This is a bit short for your age group — try shifting your bedtime earlier.';
     } else if (hours > range.max) {
       badge.textContent = 'Above Recommended';
       badge.style.background = '#3b82f6';
@@ -345,7 +355,7 @@
       badge.style.background = '#16a34a';
       msg.textContent = "You're getting the right amount of sleep!";
     }
-    document.getElementById('durationRange').textContent = range.label + ' need ' + range.min + '–' + range.max + ' hours of quality sleep each night.';
+    document.getElementById('durationRange').textContent = range.label + ' need ' + range.min + '–' + range.max + ' hours of quality sleep each night. If you often sleep badly or feel tired all day, please talk to a doctor.';
   });
 })();
 </script>

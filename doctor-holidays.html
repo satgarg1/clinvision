@@ -202,7 +202,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=158"></script>
+  <script src="clinic-data.js?v=159"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -586,6 +586,21 @@
         if (personType === 'staff' ? !targetProfileId : !targetDoctorId) { showToast('Choose a person first'); return; }
         if (!date) { showToast('Pick a date first'); return; }
         if (holidays.some((h) => h.date === date)) { showToast('That date is already on the list'); return; }
+        // A doctor's leave on a day that already has bookings: say how many, they are not moved.
+        if (personType !== 'staff') {
+          try {
+            const booked = await Qlinic.countOpenBookingsOnDate(date, targetDoctorId);
+            if (booked > 0) {
+              const proceed = await Qlinic.confirmDialog({
+                title: 'Patients are already booked that day',
+                message: `${booked} patient${booked === 1 ? ' is' : 's are'} already booked with this doctor on ${Qlinic.formatDateLabel(date)}. They will not be moved or cancelled. Add the leave anyway?`,
+                confirmLabel: 'Add leave',
+                cancelLabel: 'Cancel',
+              });
+              if (!proceed) return;
+            }
+          } catch (err) { /* if the check cannot run, carry on */ }
+        }
         try {
           if (personType === 'staff') {
             await Qlinic.addStaffHoliday({ profileId: targetProfileId, date, note: noteInput.value.trim() });

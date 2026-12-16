@@ -1096,6 +1096,21 @@
     return data.map(normalizeClosure);
   }
 
+  // How many patients are already booked (or waiting) on a day, for one doctor or the whole clinic. Used to warn
+  // before a closed day or a doctor's leave is added on top of existing bookings.
+  async function countOpenBookingsOnDate(dateStr, doctorId) {
+    const clinicId = await ensureClinicContext();
+    if (!clinicId || !dateStr) return 0;
+    let query = sb.from('patients').select('id', { count: 'exact', head: true })
+      .eq('clinic_id', clinicId)
+      .eq('token_date', dateStr)
+      .in('status', ['booked', 'waiting', 'in_consult', 'skipped']);
+    if (doctorId) query = query.eq('doctor_id', doctorId);
+    const { count, error } = await query;
+    if (error) throw error;
+    return count || 0;
+  }
+
   async function addClinicClosure({ date, note }) {
     const clinicId = await ensureClinicContext();
     const { data, error } = await sb.from('clinic_closures').insert({
@@ -2300,13 +2315,14 @@
   }
 
   async function setDoctorStatus(doctorId, status, delayMins, note) {
-    const { error } = await sb.from('doctors').update({
+    const { data, error } = await sb.from('doctors').update({
       status,
       delay_mins: Number(delayMins) || 0,
       status_note: note || '',
       status_updated_at: new Date().toISOString(),
-    }).eq('id', doctorId);
+    }).eq('id', doctorId).select('id');
     if (error) throw error;
+    if (!data || !data.length) throw new Error('Could not update the doctor status. Please refresh and try again.');
   }
 
   async function countActiveAtSlot(doctorId, dateStr, timeStr, excludePatientId) {
@@ -2646,15 +2662,17 @@
   }
 
   async function closeDoctorDay(doctorId) {
-    const { error } = await sb
+    const { data, error } = await sb
       .from('doctors')
       .update({ day_closed_at: new Date().toISOString() })
-      .eq('id', doctorId);
+      .eq('id', doctorId)
+      .select('id');
     if (error) throw error;
+    if (!data || !data.length) throw new Error('Could not close the day. Please refresh and try again.');
   }
 
   async function reopenDoctorDay(doctorId) {
-    const { error } = await sb
+    const { data, error } = await sb
       .from('doctors')
       .update({
         day_closed_at: null,
@@ -2663,8 +2681,10 @@
         status_note: '',
         status_updated_at: new Date().toISOString(),
       })
-      .eq('id', doctorId);
+      .eq('id', doctorId)
+      .select('id');
     if (error) throw error;
+    if (!data || !data.length) throw new Error('Could not reopen the day. Please refresh and try again.');
   }
 
   const STALE_AUTO_NOTE_RE = /^(on a break for about .+\.|running about .+ behind\.)$/i;
@@ -3310,7 +3330,8 @@
   // Vitals are numbers (plus / for BP's "120/80"), never free text, and
   // never legitimately negative -- strips anything else as it's typed.
   function sanitizeVitalInput(value) {
-    return value.replace(/[^0-9/.]/g, '');
+    // A decimal comma (98,6) is a decimal point.
+    return value.replace(/,/g, '.').replace(/[^0-9/.]/g, '');
   }
 
   // Plausibility bounds, not "normal" bounds -- wide enough to admit any
@@ -3346,12 +3367,17 @@
       if (sys < sysMin || sys > sysMax || dia < diaMin || dia > diaMax) {
         return { ok: false, message: `BP looks implausible -- expected roughly ${sysMin}-${sysMax}/${diaMin}-${diaMax} mmHg` };
       }
+      if (sys <= dia) return { ok: false, message: 'The top BP number must be higher than the bottom one, like 120/80' };
       return { ok: true };
     }
     const bounds = VITAL_BOUNDS[kind];
     const n = Number(v);
     if (!Number.isFinite(n)) return { ok: false, message: 'Enter a valid number' };
     const [min, max] = bounds;
+    // A temperature typed in Celsius (about 35 to 42) is not a Fahrenheit reading: say so instead of "implausible".
+    if (kind === 'temp' && n >= 30 && n <= 45) {
+      return { ok: false, message: 'Enter the temperature in °F, for example 98.6 (37 °C is 98.6 °F)' };
+    }
     if (n < min || n > max) {
       const label = { pulse: 'Pulse', temp: 'Temp', weight: 'Weight' }[kind];
       const unit = { pulse: 'bpm', temp: '°F', weight: 'kg' }[kind];
@@ -4014,6 +4040,7 @@
     updateDoctor,
     setDoctorActive,
     countOpenPatientsForDoctor,
+    countOpenBookingsOnDate,
     doctorLabel,
     passwordStrength,
     attachPasswordMeter,
