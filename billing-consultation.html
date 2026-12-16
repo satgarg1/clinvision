@@ -196,7 +196,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=155"></script>
+  <script src="clinic-data.js?v=156"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -435,7 +435,16 @@
         }));
       }
 
+      // One request id per bill: if the answer is lost and the cashier presses Print again with nothing changed, the
+      // server returns the bill it already made instead of a second one. Any change to the form starts a new id.
+      let billRequestId = null;
+      function newRequestId() {
+        return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+          : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); });
+      }
+      ['input', 'change'].forEach((evt) => document.getElementById('billingForm').addEventListener(evt, () => { billRequestId = null; }));
       function resetForm() {
+        billRequestId = null;
         document.getElementById('billingForm').reset();
         document.getElementById('bDate').value = Qlinic.getTodayDate();
         document.getElementById('lookupHint').textContent = '';
@@ -518,6 +527,7 @@
                 amountReceived: Number(document.getElementById('bAmountReceived').value) || 0,
                 invoiceDate,
                 patientId: currentPatientId,
+                requestId: billRequestId || (billRequestId = newRequestId()),
               });
           if (currentInvoiceId) showToast('Existing bill corrected, not duplicated');
           renderReceipt(invoice);

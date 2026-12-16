@@ -1611,12 +1611,15 @@
       .rpc('get_patient_directory')
       .range(from, to));
 
-    const byPhone = {};
+    // One entry per person, not per phone: a mother and child often share one number, and they are listed (and
+    // searched, and counted) as two people. The same name on the same number is one person.
+    const byPerson = {};
     const blankPhoneRows = [];
     (data || []).forEach((row) => {
       const phone = (row.phone || '').trim();
       if (!phone) { blankPhoneRows.push(row); return; }
-      (byPhone[phone] = byPhone[phone] || []).push(row);
+      const key = phone + '|' + String(row.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      (byPerson[key] = byPerson[key] || { phone, rows: [] }).rows.push(row);
     });
 
     const directory = [];
@@ -1637,10 +1640,25 @@
         doctorIds: Array.from(new Set(visited.map((r) => r.doctor_id))),
       });
     }
-    Object.entries(byPhone).forEach(([phone, rows]) => addEntry(phone, rows));
+    Object.values(byPerson).forEach((person) => addEntry(person.phone, person.rows));
     blankPhoneRows.forEach((row) => addEntry('', [row]));
 
     return directory;
+  }
+
+  // Is there already an open booking for this phone with this doctor on this day? (Used to warn about a double entry.)
+  async function findOpenBookingsForPhone(phone, doctorId, dateStr) {
+    const clinicId = await ensureClinicContext();
+    if (!clinicId || !phone) return [];
+    const { data, error } = await sb.from('patients')
+      .select('id, name, booked_time, status, type')
+      .eq('clinic_id', clinicId)
+      .eq('phone', phone)
+      .eq('doctor_id', doctorId)
+      .eq('token_date', dateStr)
+      .in('status', ['booked', 'waiting', 'in_consult', 'skipped']);
+    if (error) throw error;
+    return data || [];
   }
 
   async function checkFollowUpEligibility({ doctorId, phone, visitDate }) {
@@ -1845,7 +1863,7 @@
     return data.length > 0;
   }
 
-  async function createInvoice({ doctorId, feeType, patientName, patientPhone, patientAddress, patientAge, patientGender, paymentMode, amountReceived, invoiceDate, patientId }) {
+  async function createInvoice({ doctorId, feeType, patientName, patientPhone, patientAddress, patientAge, patientGender, paymentMode, amountReceived, invoiceDate, patientId, requestId }) {
     const { data, error } = await sb.rpc('create_invoice', {
       p_doctor_id: doctorId,
       p_fee_type: feeType,
@@ -1858,6 +1876,7 @@
       p_amount_received: amountReceived == null ? null : Number(amountReceived),
       p_invoice_date: invoiceDate || todayDateStr(),
       p_patient_id: patientId || null,
+      p_request_id: requestId || null,
     });
     if (error) throw error;
     return normalizeInvoice(data);
@@ -3886,7 +3905,9 @@
     if (error) throw error;
   }
 
-  async function createPharmacyInvoice({ patientId, patientName, patientPhone, paymentMode, amountReceived, items }) {
+  // requestId: made once for each sale; if the answer is lost and the cashier tries again with the same one, the server
+  // returns the sale it already made instead of making (and taking stock for) a second one.
+  async function createPharmacyInvoice({ patientId, patientName, patientPhone, paymentMode, amountReceived, items, requestId }) {
     // Read the typed amount strictly. Number('') is 0 (a cleared box
     // recorded "nothing received") and Number('1,200') is NaN, which JSON
     // turns into null, which the RPC treats as "paid in full" -- both
@@ -3906,9 +3927,28 @@
       p_payment_mode: paymentMode || 'cash',
       p_amount_received: receivedAmount,
       p_items: items.map((i) => ({ medicine_id: i.medicineId, quantity: Number(i.quantity) })),
+      p_request_id: requestId || null,
     });
     if (error) throw error;
     return normalizeInvoice(data);
+  }
+
+  // Pharmacy returns (migration 124): find a sale by its PH number, then give back some or all of its lines.
+  async function getPharmacySaleForReturn(invoiceNumber) {
+    const n = Number(String(invoiceNumber || '').replace(/[^0-9]/g, ''));
+    if (!Number.isInteger(n) || n <= 0) throw new Error('Enter the invoice number, for example PH-0012 or 12.');
+    const { data, error } = await sb.rpc('get_pharmacy_sale_for_return', { p_invoice_number: n });
+    if (error) throw error;
+    return data && !data.error ? data : null;
+  }
+
+  async function returnPharmacyItems(invoiceId, lines) {
+    const { data, error } = await sb.rpc('return_pharmacy_items', {
+      p_invoice_id: invoiceId,
+      p_items: lines.map((l) => ({ invoice_item_id: l.itemId, quantity: Number(l.quantity) })),
+    });
+    if (error) throw error;
+    return { refundAmount: Number(data && data.refundAmount) || 0 };
   }
 
   async function searchPatientsForPharmacy(query) {
@@ -4114,6 +4154,9 @@
     recordStockPurchase,
     adjustStock,
     createPharmacyInvoice,
+    getPharmacySaleForReturn,
+    returnPharmacyItems,
+    findOpenBookingsForPhone,
     getInvoiceItems,
     searchPatientsForPharmacy,
 

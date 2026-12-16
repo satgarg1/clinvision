@@ -91,7 +91,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=155"></script>
+  <script src="clinic-data.js?v=156"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -324,7 +324,9 @@
         const lo = Math.floor(pos), hi = Math.ceil(pos);
         return s[lo] + (s[hi] - s[lo]) * (pos - lo);
       }
-      const patientKey = (p) => (p.phone ? `ph:${p.phone}` : `id:${p.id}`);
+      // One person is a phone number plus a name: a mother and child who share a number are two patients.
+      const personKeyOf = (phone, name) => `ph:${phone}|${String(name || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+      const patientKey = (p) => (p.phone ? personKeyOf(p.phone, p.name) : `id:${p.id}`);
       function initials(name) {
         return String(name || '?').replace(/^dr\.?\s+/i, '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '').toUpperCase()).join('') || '?';
       }
@@ -1173,7 +1175,7 @@
         // A patient's first ever visit comes from the directory. Anyone added since it was fetched is
         // not in it, so their earliest visit we can see is their first.
         const first = {};
-        if (dirOk) hist.directory.forEach((e) => { if (e.phone) first[`ph:${e.phone}`] = e.firstVisitDate; });
+        if (dirOk) hist.directory.forEach((e) => { if (e.phone) first[personKeyOf(e.phone, e.name)] = e.firstVisitDate; });
         const earliest = {};
         allVisits.forEach((p) => { const k = patientKey(p); if (!(k in earliest) || p.tokenDate < earliest[k]) earliest[k] = p.tokenDate; });
         const firstOf = (k) => (first[k] && earliest[k] ? (first[k] < earliest[k] ? first[k] : earliest[k]) : (first[k] || earliest[k]));
@@ -1240,7 +1242,7 @@
           if (visitsOk && hist.rxs) {
             const adv = pb.list.map(() => 0), back = pb.list.map(() => 0);
             const datesBy = {};
-            allVisits.forEach((p) => { if (p.phone) (datesBy[`ph:${p.phone}`] = datesBy[`ph:${p.phone}`] || []).push(p.tokenDate); });
+            allVisits.forEach((p) => { if (p.phone) { const k = personKeyOf(p.phone, p.name); (datesBy[k] = datesBy[k] || []).push(p.tokenDate); } });
             let waiting = 0;
             hist.rxs.forEach((r) => {
               if (!r.followUpDate || !r.patientPhone) return;
@@ -1250,7 +1252,7 @@
               if (limit > today) { waiting += 1; return; }
               adv[i] += 1;
               const created = toDateStr(new Date(r.createdAt));
-              if ((datesBy[`ph:${r.patientPhone}`] || []).some((d) => d > created && d <= limit)) back[i] += 1;
+              if ((datesBy[personKeyOf(r.patientPhone, r.patientName)] || []).some((d) => d > created && d <= limit)) back[i] += 1;
             });
             const waitNote = waiting ? ` ${num(waiting)} follow up${waiting === 1 ? ' is' : 's are'} still inside the 7 day grace period and ${waiting === 1 ? 'is' : 'are'} left out for now.` : '';
             retention = adv.some((v) => v)

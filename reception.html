@@ -188,7 +188,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=155"></script>
+  <script src="clinic-data.js?v=156"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -1513,8 +1513,10 @@
 
       async function submitPatientForm(e) {
         e.preventDefault();
-        const name = document.getElementById('pName').value;
+        // Spaces before or after are dropped; a name of only spaces is not a name.
+        const name = document.getElementById('pName').value.trim();
         const phone = document.getElementById('pPhone').value;
+        if (!name) { showToast('Enter the patient name.'); document.getElementById('pName').focus(); return; }
         if (!isValidPhone(phone)) {
           const hint = document.getElementById('slotHint');
           hint.className = 'slot-hint error';
@@ -1582,6 +1584,23 @@
           document.getElementById('pDoctor').focus();
           return;
         }
+
+        // The same person (same phone and name) already booked with this doctor that day: most likely a double entry.
+        try {
+          const bookingDay = patientMode === 'walkin' ? Qlinic.getTodayDate() : document.getElementById('pDate').value;
+          const open = await Qlinic.findOpenBookingsForPhone(phone.trim(), doctorId, bookingDay);
+          const sameName = open.filter((p) => String(p.name || '').trim().toLowerCase() === name.toLowerCase());
+          if (sameName.length) {
+            const when = sameName[0].booked_time ? ` at ${Qlinic.formatTime(Qlinic.parseTime(String(sameName[0].booked_time).slice(0, 5)))}` : '';
+            const proceed = await Qlinic.confirmDialog({
+              title: 'Already booked?',
+              message: `${name} already has a booking with this doctor on ${Qlinic.formatDateLabel(bookingDay)}${when}. Add another one anyway?`,
+              confirmLabel: 'Add another',
+              cancelLabel: 'Cancel',
+            });
+            if (!proceed) return;
+          }
+        } catch (err) { /* if the check cannot run, carry on with the booking */ }
 
         let bookedForToday = true;
         let time = null;

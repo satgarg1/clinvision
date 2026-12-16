@@ -130,6 +130,28 @@
           <button class="btn-sm" style="width:100%; padding:11px;" id="completeSalePrintBtn" disabled>Complete sale &amp; print receipt</button>
         </div>
       </div>
+
+      <div class="panel" id="returnsPanel" style="margin-top:18px;">
+        <div class="panel-header"><h2>Return medicines</h2></div>
+        <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
+          <div class="field" style="margin:0; flex:1; min-width:220px;">
+            <label>Invoice number of the sale (for example PH-0012)</label>
+            <input type="text" id="returnInvoiceInput" placeholder="PH-0012" autocomplete="off" />
+          </div>
+          <button type="button" class="btn-sm" id="returnFindBtn">Find sale</button>
+        </div>
+        <p id="returnError" style="display:none; font-size:13px; color:var(--danger); margin:10px 0 0;"></p>
+        <div id="returnSale" style="display:none; margin-top:14px;">
+          <div id="returnSaleHead" style="font-size:13px; color:var(--grey-700); margin-bottom:8px;"></div>
+          <table class="qtable">
+            <thead><tr><th>Medicine</th><th>Sold</th><th>Already returned</th><th>Return now</th><th style="text-align:right;">Refund</th></tr></thead>
+            <tbody id="returnBody"></tbody>
+          </table>
+          <div class="totals-row grand"><span>Refund to give back</span><span id="returnRefundTotal">&#8377;0.00</span></div>
+          <p style="font-size:12px; color:var(--grey-500); margin:8px 0 12px;">The medicines go back into stock (the same batch). The original sale is not changed; the return is kept as a separate record.</p>
+          <button type="button" class="btn-sm primary" id="returnConfirmBtn" disabled>Record return</button>
+        </div>
+      </div>
     </main>
   </div>
 
@@ -167,7 +189,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=155"></script>
+  <script src="clinic-data.js?v=156"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -306,7 +328,19 @@
         return { subtotal, tax, total: subtotal + tax };
       }
 
+      // One request id per sale: if the answer is lost and the cashier presses Complete again with nothing changed,
+      // the server returns the sale it already made instead of a second one. Any change starts a new id.
+      let saleRequestId = null;
+      function newRequestId() {
+        return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+          : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); });
+      }
+      ['amountReceived', 'paymentMode', 'patientInput'].forEach((id) => {
+        const el = document.getElementById(id);
+        ['input', 'change'].forEach((evt) => el.addEventListener(evt, () => { saleRequestId = null; }));
+      });
       function renderCart() {
+        saleRequestId = null;
         const body = document.getElementById('cartBody');
         const empty = document.getElementById('cartEmpty');
         empty.style.display = cart.length === 0 ? 'block' : 'none';
@@ -385,6 +419,7 @@
             paymentMode: document.getElementById('paymentMode').value,
             amountReceived: document.getElementById('amountReceived').value,
             items: cart.map((c) => ({ medicineId: c.medicineId, quantity: c.qty })),
+            requestId: saleRequestId || (saleRequestId = newRequestId()),
           });
         } catch (err) {
           errEl.textContent = err.message || 'Could not complete this sale.';
@@ -448,6 +483,98 @@
       }
       document.getElementById('receiptCloseBtn').addEventListener('click', () => { document.getElementById('receiptModal').style.display = 'none'; });
       document.getElementById('receiptPrintBtn').addEventListener('click', () => window.print());
+
+      // ---- Returns: find the sale by its PH number, choose how many of each line come back ----
+      const returnState = { sale: null };
+      function renderReturnSale() {
+        const sale = returnState.sale;
+        document.getElementById('returnSale').style.display = sale ? 'block' : 'none';
+        if (!sale) return;
+        document.getElementById('returnSaleHead').textContent =
+          'PH-' + String(sale.invoice.number).padStart(4, '0') + ' · ' + (sale.invoice.patientName || 'Walk-in') + ' · ' + sale.invoice.date;
+        document.getElementById('returnBody').innerHTML = sale.items.map((it) => `<tr>
+          <td>${Qlinic.escapeHtml(it.name)}</td>
+          <td>${it.quantity}</td>
+          <td>${it.returned}</td>
+          <td>${it.returnable > 0
+            ? `<input type="text" inputmode="numeric" class="return-qty" data-item="${it.id}" style="width:70px;" placeholder="0" />`
+            : '<span style="color:var(--grey-500);">Nothing left to return</span>'}</td>
+          <td style="text-align:right;" class="return-refund" data-item="${it.id}">${money(0)}</td>
+        </tr>`).join('');
+        updateReturnTotals();
+      }
+      function readReturnLines() {
+        const lines = [];
+        let problem = null;
+        document.querySelectorAll('#returnBody .return-qty').forEach((input) => {
+          const raw = input.value.trim();
+          if (raw === '') return;
+          const qty = Number(raw);
+          const item = returnState.sale.items.find((it) => it.id === input.getAttribute('data-item'));
+          if (!Number.isInteger(qty) || qty < 0) { problem = 'Enter whole numbers only.'; return; }
+          if (qty > item.returnable) { problem = `You can return at most ${item.returnable} of ${item.name}.`; return; }
+          if (qty > 0) lines.push({ itemId: item.id, quantity: qty, item });
+        });
+        return { lines, problem };
+      }
+      function updateReturnTotals() {
+        const { lines, problem } = readReturnLines();
+        let total = 0;
+        document.querySelectorAll('#returnBody .return-refund').forEach((cell) => { cell.textContent = money(0); });
+        lines.forEach((l) => {
+          const refund = Math.round(l.item.lineTotal * l.quantity / l.item.quantity * 100) / 100;
+          total += refund;
+          const cell = document.querySelector(`#returnBody .return-refund[data-item="${l.itemId}"]`);
+          if (cell) cell.textContent = money(refund);
+        });
+        document.getElementById('returnRefundTotal').textContent = money(total);
+        const errEl = document.getElementById('returnError');
+        errEl.textContent = problem || '';
+        errEl.style.display = problem ? 'block' : 'none';
+        document.getElementById('returnConfirmBtn').disabled = !!problem || lines.length === 0;
+      }
+      document.getElementById('returnBody').addEventListener('input', updateReturnTotals);
+      async function findSaleForReturn() {
+        const errEl = document.getElementById('returnError');
+        errEl.style.display = 'none';
+        returnState.sale = null;
+        renderReturnSale();
+        try {
+          const sale = await Qlinic.getPharmacySaleForReturn(document.getElementById('returnInvoiceInput').value);
+          if (!sale) { errEl.textContent = 'No pharmacy sale with that number was found.'; errEl.style.display = 'block'; return; }
+          returnState.sale = sale;
+          renderReturnSale();
+        } catch (err) {
+          errEl.textContent = err.message || 'Could not look up that sale.';
+          errEl.style.display = 'block';
+        }
+      }
+      document.getElementById('returnFindBtn').addEventListener('click', findSaleForReturn);
+      document.getElementById('returnInvoiceInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); findSaleForReturn(); } });
+      document.getElementById('returnConfirmBtn').addEventListener('click', async () => {
+        const { lines, problem } = readReturnLines();
+        if (problem || !lines.length) return;
+        const refund = lines.reduce((sum, l) => sum + Math.round(l.item.lineTotal * l.quantity / l.item.quantity * 100) / 100, 0);
+        const ok = await Qlinic.confirmDialog({
+          title: 'Record this return?',
+          message: `${lines.length} medicine${lines.length === 1 ? '' : 's'} go back into stock. Give back ${money(refund)} to the customer.`,
+          confirmLabel: 'Record return',
+        });
+        if (!ok) return;
+        const btn = document.getElementById('returnConfirmBtn');
+        btn.disabled = true;
+        try {
+          const result = await Qlinic.returnPharmacyItems(returnState.sale.invoice.id, lines);
+          showToast('Return recorded. Give back ' + money(result.refundAmount) + '. The stock has been put back.');
+          catalog = await Qlinic.getMedicines({ activeOnly: true });
+          await findSaleForReturn();
+        } catch (err) {
+          const errEl = document.getElementById('returnError');
+          errEl.textContent = err.message || 'Could not record the return.';
+          errEl.style.display = 'block';
+          btn.disabled = false;
+        }
+      });
 
       renderCart();
     })();
