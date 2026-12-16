@@ -569,7 +569,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=154"></script>
+  <script src="clinic-data.js?v=155"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -1111,6 +1111,10 @@
         const closingTime = document.getElementById('closingTimeInput').value;
         if (openingTime >= closingTime) {
           showToast('Closing time must be after opening time');
+          return;
+        }
+        if (getWeeklyOffDays().length >= 7) {
+          showToast('The clinic cannot be off on all seven days. Untick at least one weekly off day.');
           return;
         }
         const saveBtn = document.getElementById('clinicControlsSaveBtn');

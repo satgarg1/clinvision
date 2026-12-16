@@ -191,7 +191,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=154"></script>
+  <script src="clinic-data.js?v=155"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -635,7 +635,9 @@
         const d = new Date();
         d.setDate(d.getDate() + daysFromNow);
         let shifted = false;
-        while (wrxIsClosedDate(d)) { d.setDate(d.getDate() + 1); shifted = true; }
+        // At most two months forward: a clinic with every weekday marked off would otherwise loop for ever.
+        let guard = 0;
+        while (wrxIsClosedDate(d) && guard++ < 60) { d.setDate(d.getDate() + 1); shifted = true; }
         wrxFollowUpValue = wrxToDateInputValue(d);
         wrxUpdateDateTriggerText();
         const hint = document.getElementById('wrxFollowUpHint');
@@ -1147,6 +1149,8 @@
       });
 
       function openWrxModal() {
+        // A save that printed but never reported the print as finished (some phones) must not block the next one.
+        wrxSaving = false;
         wrxResetModalState();
         const doctorFieldWrap = document.getElementById('wrxDoctorFieldWrap');
         const doctorSelect = document.getElementById('wrxDoctorSelect');

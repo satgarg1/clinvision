@@ -310,7 +310,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=154"></script>
+  <script src="clinic-data.js?v=155"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -391,13 +391,15 @@
       }
       let renderToken = 0;
 
+      let plainToastTimer = null;
       function showToast(msg) {
         const t = document.getElementById('toast');
         clearTimeout(actionToastTimer);
+        clearTimeout(plainToastTimer);
         t.classList.remove('has-action');
         t.textContent = msg;
         t.classList.add('show');
-        setTimeout(() => t.classList.remove('show'), 2200);
+        plainToastTimer = setTimeout(() => t.classList.remove('show'), 2200);
       }
 
       // A toast with one button (Undo), kept on screen longer than a plain toast.
@@ -405,6 +407,8 @@
       function showActionToast(msg, label, onAction, ms) {
         const t = document.getElementById('toast');
         clearTimeout(actionToastTimer);
+        // A plain toast still counting down would otherwise hide this one (and its Undo button) after 2 seconds.
+        clearTimeout(plainToastTimer);
         t.textContent = '';
         const span = document.createElement('span');
         span.textContent = msg;
@@ -445,8 +449,11 @@
         return `${Math.floor(mins / 60)} hr ${mins % 60} min`;
       }
 
+      // The doctor whose queue is on screen: an action always acts on what the screen shows, even when the dropdown
+      // was just changed and the screen is still loading the other doctor.
+      let currentDoctorAway = false;
       function currentDoctorId() {
-        return document.getElementById('doctorSelect').value;
+        return (currentDoctor && currentDoctor.id) || document.getElementById('doctorSelect').value;
       }
 
       const ACCENT_COLORS = ['teal', 'blue', 'purple', 'coral', 'pink'];
@@ -1004,14 +1011,18 @@
         else if (noOneWaiting) callNextBtn.title = 'No one is waiting right now.';
         else callNextBtn.removeAttribute('title');
 
+        currentDoctorAway = isAway;
         const finishCurrentBtn = document.getElementById('finishCurrentBtn');
-        const nothingToFinish = !q.nowServing || q.waiting.length > 0;
+        // During a break or emergency "Call next patient" is off, so the visit in the room can still be finished here.
+        const nothingToFinish = !q.nowServing || (q.waiting.length > 0 && !isAway);
         finishCurrentBtn.disabled = dayIsClosed || nothingToFinish;
         finishCurrentBtn.title = dayIsClosed ? lockTitle
           : (!q.nowServing ? 'No one is currently in consultation.'
-          : (q.waiting.length > 0 ? 'Patients are waiting — use "Call next patient" instead.' : ''));
+          : ((q.waiting.length > 0 && !isAway) ? 'Patients are waiting — use "Call next patient" instead.' : ''));
 
         const notHereBtn = document.getElementById('notHereBtn');
+        // Only the doctor or the clinic admin can mark a patient not here (the database refuses reception).
+        notHereBtn.style.display = (amAdmin || amDoctor) ? '' : 'none';
         notHereBtn.disabled = dayIsClosed || !q.nowServing;
         notHereBtn.title = dayIsClosed ? lockTitle
           : (!q.nowServing ? 'No one is currently called in.' : 'The patient you called is not in the clinic. They go to reception, and the next patient is called.');
@@ -1075,7 +1086,11 @@
         const closeBtn = document.getElementById('closeDoctorDayBtn');
         if (closeBtn) {
           closeBtn.addEventListener('click', async () => {
-            if (await Qlinic.confirmDialog({ title: 'Close your day?', message: "Reception and the waiting screen will be notified, and you'll drop off the display screen in 3 minutes.", confirmLabel: 'Close my day', danger: true })) {
+            const stillThere = currentQueue ? currentQueue.waiting.length + (currentQueue.nowServing ? 1 : 0) : 0;
+            const stillThereNote = stillThere > 0
+              ? `\n${stillThere} patient${stillThere === 1 ? ' is' : 's are'} still waiting or with you. They will not be called while your day is closed.`
+              : '';
+            if (await Qlinic.confirmDialog({ title: 'Close your day?', message: "Reception and the waiting screen will be notified, and you'll drop off the display screen in 3 minutes." + stillThereNote, confirmLabel: 'Close my day', danger: true })) {
               try {
                 await Qlinic.closeDoctorDay(currentDoctorId());
                 render();
@@ -1358,7 +1373,8 @@
         if (!serving) return;
         queueActionBusy = true;
         try {
-          const { next } = await Qlinic.markNotHere(currentDoctorId(), serving.id);
+          // On a break or in an emergency nobody is called in automatically.
+          const { next } = await Qlinic.markNotHere(currentDoctorId(), serving.id, { callNext: !currentDoctorAway });
           await render();
           const now = currentQueue && currentQueue.nowServing;
           const nextLine = next
@@ -1524,7 +1540,9 @@
         const d = new Date();
         d.setDate(d.getDate() + daysFromNow);
         let shifted = false;
-        while (isRxClosedDate(d)) { d.setDate(d.getDate() + 1); shifted = true; }
+        // At most two months forward: a clinic with every weekday marked off would otherwise loop for ever.
+        let guard = 0;
+        while (isRxClosedDate(d) && guard++ < 60) { d.setDate(d.getDate() + 1); shifted = true; }
         rxFollowUpValue = toDateInputValue(d);
         updateRxDateTriggerText();
         const hint = document.getElementById('rxFollowUpHint');
@@ -2264,6 +2282,8 @@
       });
 
       function openRxModal() {
+        // A save that printed but never reported the print as finished (some phones) must not block the next prescription.
+        rxSaving = false;
         const patient = currentQueue && currentQueue.nowServing;
         if (!patient) return;
         rxPinnedPatient = patient;

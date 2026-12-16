@@ -64,6 +64,54 @@
       reason && reason.message ? reason.message : String(reason),
       reason && reason.stack
     );
+    noteLoadProblem(reason);
+  });
+
+  // Most pages start hidden and are shown once their checks (login, role, features) have passed. If one of those
+  // checks fails (a dropped connection, a server error) the page used to stay blank with no explanation. Now the
+  // page is shown with a plain message and a Try again button, and a failed request on a page that is already
+  // visible gets a small notice instead of silently showing old numbers.
+  function showLoadProblemBar(message, blocking) {
+    if (!document.body || document.getElementById('qlinic-load-problem')) return;
+    if (blocking && document.body.style.visibility === 'hidden') document.body.style.visibility = 'visible';
+    const bar = document.createElement('div');
+    bar.id = 'qlinic-load-problem';
+    bar.setAttribute('role', 'alert');
+    bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99999;padding:12px 16px;background:#fff4e5;border-bottom:1px solid #f2c27a;color:#7a4b00;font:14px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;text-align:center;';
+    const text = document.createElement('span');
+    text.textContent = message;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Try again';
+    retry.style.cssText = 'padding:6px 14px;border-radius:8px;border:0;background:#1d63e0;color:#fff;font-weight:600;cursor:pointer;';
+    retry.addEventListener('click', () => window.location.reload());
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'Dismiss';
+    close.style.cssText = 'padding:6px 10px;border-radius:8px;border:1px solid #d9a85a;background:transparent;color:#7a4b00;cursor:pointer;';
+    close.addEventListener('click', () => bar.remove());
+    bar.append(text, retry, close);
+    document.body.appendChild(bar);
+  }
+  function looksLikeNetworkProblem(reason) {
+    const message = String(reason && reason.message ? reason.message : reason || '');
+    return /failed to fetch|networkerror|load failed|network request failed|timeout|timed out/i.test(message);
+  }
+  function noteLoadProblem(reason) {
+    if (!document.body) return;
+    if (document.body.style.visibility === 'hidden') {
+      showLoadProblemBar("This page could not be loaded. Please check your internet connection and try again.", true);
+    } else if (looksLikeNetworkProblem(reason)) {
+      showLoadProblemBar('Some information could not be loaded because the connection dropped. What you see may be out of date.', false);
+    }
+  }
+  // A page that is still hidden after a long wait (a request that never answers) gets the same message.
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      if (document.body && document.body.style.visibility === 'hidden') {
+        showLoadProblemBar('This page is taking too long to load. Please check your internet connection and try again.', true);
+      }
+    }, 20000);
   });
 
   function escapeHtml(text) {
@@ -1418,14 +1466,17 @@
   // ---- Called but not here (migration 118) ----
   // The doctor taps Not here on the patient who was called: that visit moves to "skipped" and the next
   // waiting patient is called straight away. Reception (or admin) puts the patient back in line.
-  async function markNotHere(doctorId, patientId) {
+  // options.callNext = false: do not call the next patient (the doctor is on a break or in an emergency).
+  async function markNotHere(doctorId, patientId, options) {
     const { error } = await sb.rpc('skip_called_patient', { p_patient_id: patientId });
     if (error) throw error;
     let next = null;
-    try {
-      const res = await callNextPatient(doctorId);
-      if (res.called) next = { id: res.patientId, name: res.name };
-    } catch (err) { /* the doctor can still press Call next patient */ }
+    if (!(options && options.callNext === false)) {
+      try {
+        const res = await callNextPatient(doctorId);
+        if (res.called) next = { id: res.patientId, name: res.name };
+      } catch (err) { /* the doctor can still press Call next patient */ }
+    }
     return { next };
   }
 
@@ -1543,7 +1594,14 @@
       if (!data || data.length < pageSize) break;
       from += pageSize;
     }
-    return allRows;
+    // A row added while the pages were being read can shift a row onto the next page; count each row once.
+    const seenIds = new Set();
+    return allRows.filter((row) => {
+      if (!row || !row.id) return true;
+      if (seenIds.has(row.id)) return false;
+      seenIds.add(row.id);
+      return true;
+    });
   }
 
   async function getPatientDirectory() {
@@ -1840,8 +1898,12 @@
     const clinicId = await ensureClinicContext();
     if (!clinicId) return [];
     // Server side filter (migration 113); falls back to reading every bill if it is not there yet.
-    const { data: outstanding, error: rpcError } = await sb.rpc('get_outstanding_invoices');
-    if (!rpcError && Array.isArray(outstanding)) return outstanding.map(normalizeInvoice);
+    // Read page by page: one request would be cut off at 1000 bills and the totals would silently be too low.
+    let outstanding = null;
+    try {
+      outstanding = await fetchAllRows((from, to) => sb.rpc('get_outstanding_invoices').range(from, to));
+    } catch (rpcError) { outstanding = null; }
+    if (outstanding) return outstanding.map(normalizeInvoice);
     const data = await fetchAllRows((from, to) => sb.from('invoices').select('*')
       .eq('clinic_id', clinicId)
       .eq('invoice_type', 'consultation')
@@ -3981,6 +4043,7 @@
     attachDatePicker,
     shouldFlipUp,
     getQueueStatus,
+    istMinutesOfDay,
     resolveQueueCode,
     onNetwork,
     netState,

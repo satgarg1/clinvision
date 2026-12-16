@@ -144,6 +144,7 @@
       </div>
 
       <div id="statusState" style="display:none;">
+        <div id="offlineBar" role="status" style="display:none; margin:0 0 12px; padding:10px 12px; border-radius:10px; background:#fff7e6; border:1px solid #f5d28a; color:#7a4b00; font-size:13px; line-height:1.45; text-align:center;"></div>
         <div class="queue-clinic-name" id="clinicName"></div>
         <div class="queue-appt-line" id="appointmentLine"></div>
         <div class="queue-status-msg" id="statusMsgText"></div>
@@ -195,7 +196,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=154"></script>
+  <script src="clinic-data.js?v=155"></script>
   <script>
     (async function () {
       const params = new URLSearchParams(window.location.search);
@@ -327,6 +328,8 @@
         en: {
           loading: 'Loading your queue status…',
           loadingSlow: 'Still trying. Please check your internet connection.',
+          offlineBar: 'No internet right now. This is your place as of {time}. It will update by itself when you are back online.',
+          offlineNoData: 'You are offline. Please connect to the internet once, and your place will show here.',
           linkNotFoundTitle: 'Link not found',
           linkNotFoundBody: "We couldn't find a booking for this link. Please double-check the message you received, or contact the clinic directly.",
           closedTitle: 'Doctor has closed for the day',
@@ -423,6 +426,8 @@
         hi: {
           loading: 'आपकी कतार की स्थिति लोड हो रही है…',
           loadingSlow: 'अभी भी कोशिश जारी है। कृपया अपना इंटरनेट कनेक्शन जाँचें।',
+          offlineBar: 'अभी इंटरनेट नहीं है। यह {time} तक की आपकी स्थिति है। इंटरनेट आते ही अपने आप अपडेट हो जाएगी।',
+          offlineNoData: 'आप ऑफ़लाइन हैं। कृपया एक बार इंटरनेट से जुड़ें, आपकी स्थिति यहाँ दिखेगी।',
           linkNotFoundTitle: 'लिंक नहीं मिला',
           linkNotFoundBody: 'हमें इस लिंक के लिए कोई बुकिंग नहीं मिली। कृपया अपना प्राप्त संदेश दोबारा जांचें, या सीधे क्लिनिक से संपर्क करें।',
           closedTitle: 'डॉक्टर आज के लिए बंद हो चुके हैं',
@@ -596,7 +601,33 @@
         render().catch(handleRefreshError);
       });
 
+      // The last status that arrived is kept on the phone, so with no internet the patient still sees where they
+      // were, marked with the time it is from (and it updates by itself when the connection comes back).
+      const LAST_STATUS_KEY = 'qlinic_last_status_';
+      let showingSavedStatus = false;
+      function saveLastStatus(data) {
+        try { localStorage.setItem(LAST_STATUS_KEY + patientId, JSON.stringify({ savedAt: Date.now(), data })); } catch (e) { /* storage blocked or full */ }
+      }
+      function loadLastStatus() {
+        try {
+          const raw = localStorage.getItem(LAST_STATUS_KEY + patientId);
+          const saved = raw ? JSON.parse(raw) : null;
+          // Older than a day is another visit, not "where you were".
+          return saved && saved.data && Date.now() - saved.savedAt < 24 * 3600 * 1000 ? saved : null;
+        } catch (e) { return null; }
+      }
+      function updateOfflineBar(savedAt) {
+        const bar = document.getElementById('offlineBar');
+        if (!bar) return;
+        if (!savedAt) { bar.style.display = 'none'; return; }
+        const time = new Date(savedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+        bar.textContent = T.offlineBar.replace('{time}', time);
+        bar.style.display = 'block';
+      }
+
+      let failedRefreshes = 0;
       function handleRefreshError(err) {
+        failedRefreshes++;
         console.warn('Could not refresh queue status:', err);
       }
 
@@ -735,7 +766,20 @@
       }
 
       async function render() {
-        const data = await Qlinic.getQueueStatus(patientId);
+        let data;
+        let savedAt = null;
+        try {
+          data = await Qlinic.getQueueStatus(patientId);
+          failedRefreshes = 0;
+          if (data && !data.error) saveLastStatus(data);
+        } catch (err) {
+          // No connection: show the last status that arrived, if there is one from today.
+          const saved = loadLastStatus();
+          if (!saved) throw err;
+          data = saved.data;
+          savedAt = saved.savedAt;
+        }
+        showingSavedStatus = !!savedAt;
         if (!data || data.error) {
           showError();
           return;
@@ -764,6 +808,7 @@
         // Left on screen from an earlier "not active yet" render, it would
         // sit above the live status once the appointment day arrives.
         notYetEl.style.display = 'none';
+        updateOfflineBar(savedAt);
         statusEl.style.display = 'block';
         footerEl.style.display = 'block';
 
@@ -1083,9 +1128,20 @@
       // A short link (/q/CODE) carries a code instead of the id; find the visit it belongs to.
       // A dropped connection keeps the loading screen and tries again, like the status refresh does.
       if (!patientId && shortCode) {
-        for (;;) {
-          try { patientId = await Qlinic.resolveQueueCode(shortCode); break; }
-          catch (err) { await new Promise((resolve) => setTimeout(resolve, 5000)); }
+        // A code that was resolved once is remembered on the phone, so reopening the link with no internet still
+        // finds the visit (and the last known place).
+        const CODE_KEY = 'qlinic_code_' + shortCode.toUpperCase();
+        try { patientId = localStorage.getItem(CODE_KEY) || null; } catch (e) { patientId = null; }
+        let codeWaits = 0;
+        while (!patientId) {
+          try {
+            patientId = await Qlinic.resolveQueueCode(shortCode);
+            try { if (patientId) localStorage.setItem(CODE_KEY, patientId); } catch (e) { /* storage blocked */ }
+          } catch (err) {
+            if (!navigator.onLine) document.getElementById('loadingText').textContent = T.offlineNoData;
+            // Wait longer after each failure, so a weak connection is not hammered.
+            await new Promise((resolve) => setTimeout(resolve, Math.min(5000 * (1 + codeWaits++), 30000)));
+          }
         }
         if (patientId && /^(www\.)?clinvision\.in$/.test(window.location.hostname)) {
           history.replaceState(null, '', '/q/' + shortCode.toUpperCase());
@@ -1109,9 +1165,33 @@
       }
 
       if (doneEl.style.display !== 'block') {
-        pollIntervalId = setInterval(() => { render().catch(handleRefreshError); }, 20000);
+        let tick = 0;
+        pollIntervalId = setInterval(() => {
+          // Not while the page is in the background, and slower after several failures in a row.
+          if (document.hidden) return;
+          tick++;
+          if (failedRefreshes >= 3 && tick % 3 !== 0) return;
+          render().catch(handleRefreshError);
+        }, 20000);
       }
+
+      // The moment the connection is back, or the patient returns to this page, refresh at once.
+      window.addEventListener('online', () => { failedRefreshes = 0; render().catch(handleRefreshError); });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) render().catch(handleRefreshError);
+      });
     })();
+
+    // Lets this page open with no internet after it has been opened once (see sw.js).
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((registration) => {
+          // Tell the worker which files this page used, so it can keep them for offline use.
+          const urls = performance.getEntriesByType('resource').map((entry) => entry.name);
+          if (registration.active) registration.active.postMessage({ type: 'cache-urls', urls });
+        }).catch(() => { /* the page works without it */ });
+      });
+    }
   </script>
 </body>
 </html>

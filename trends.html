@@ -91,7 +91,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=154"></script>
+  <script src="clinic-data.js?v=155"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -129,10 +129,12 @@
 
       function pad2(n) { return String(n).padStart(2, '0'); }
       function toDateStr(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
-      function todayStr() { return toDateStr(new Date()); }
+      // "Today" is the clinic's day (India time), whatever the device's own clock and time zone say.
+      function todayStr() { return Qlinic.getTodayDate(); }
+      function istTodayDate() { const [y, m, d] = Qlinic.getTodayDate().split('-').map(Number); return new Date(y, m - 1, d); }
 
       function computeLastWeekRange() {
-        const today = new Date();
+        const today = istTodayDate();
         const day = today.getDay();
         const diffToMonday = day === 0 ? 6 : day - 1;
         const thisMonday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - diffToMonday);
@@ -150,7 +152,7 @@
         return { start: full.start, end: toDateStr(end) };
       }
       function computeCurrentWeekRange() {
-        const today = new Date();
+        const today = istTodayDate();
         const day = today.getDay();
         const diffToMonday = day === 0 ? 6 : day - 1;
         const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - diffToMonday);
@@ -160,7 +162,7 @@
         return { start: toDateStr(monday), end: sundayStr > tStr ? tStr : sundayStr };
       }
       function computeCurrentMonthRange() {
-        const today = new Date();
+        const today = istTodayDate();
         const first = new Date(today.getFullYear(), today.getMonth(), 1);
         const last = new Date(today.getFullYear(), today.getMonth() + 1, 0);
         const tStr = toDateStr(today);
@@ -289,7 +291,9 @@
       ];
       const ARRIVED = new Set(['waiting', 'in_consult', 'done', 'skipped']);
       const SEEN = new Set(['in_consult', 'done']);
-      const isArrived = (p) => ARRIVED.has(p.status);
+      // A patient marked no-show after they had arrived (they left, or were called and did not come back) did arrive.
+      const isArrived = (p) => ARRIVED.has(p.status) || (p.status === 'no_show' && !!p.arrivedAt);
+      const isNoShow = (p) => p.status === 'no_show' && !p.arrivedAt;
       const isSeen = (p) => SEEN.has(p.status);
       const esc = (s) => Qlinic.escapeHtml(String(s == null ? '' : s));
       const num = (n) => Math.round(n).toLocaleString('en-IN');
@@ -324,7 +328,8 @@
       function initials(name) {
         return String(name || '?').replace(/^dr\.?\s+/i, '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '').toUpperCase()).join('') || '?';
       }
-      function hourOf(iso) { return new Date(iso).getHours(); }
+      const istHourFormat = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Kolkata' });
+      function hourOf(iso) { return Number(istHourFormat.format(new Date(iso))) % 24; }
       function dowMon0(dateStr) { const d = new Date(`${dateStr}T00:00:00`).getDay(); return d === 0 ? 6 : d - 1; }
 
       // ---- periods -------------------------------------------------------
@@ -719,8 +724,16 @@
         const off = offDaySet();
         const workDates = dateList(range).filter((d) => !off.has(dayNameOf(d)) && !D.closures.has(d));
         const hoursOpen = (hrs.closeMin - hrs.openMin) / 60;
+        // Today is only part way through: it counts for the share of opening hours that has passed, not a whole day.
+        const todayKey = todayStr();
+        const nowMin = Qlinic.istMinutesOfDay ? Qlinic.istMinutesOfDay(new Date()) : null;
+        const todayShare = nowMin == null ? 1 : Math.max(0, Math.min(1, (nowMin - hrs.openMin) / (hrs.closeMin - hrs.openMin)));
+        const dayWeight = (x) => (x === todayKey ? todayShare : 1);
         let doctorDays = 0;
-        docs.forEach((d) => { const hol = D.holidays.get(d.id); doctorDays += hol ? workDates.filter((x) => !hol.has(x)).length : workDates.length; });
+        docs.forEach((d) => {
+          const hol = D.holidays.get(d.id);
+          (hol ? workDates.filter((x) => !hol.has(x)) : workDates).forEach((x) => { doctorDays += dayWeight(x); });
+        });
         const measured = avgConsult != null && avgConsult >= 3;
         const minutesEach = measured ? avgConsult : ((D.clinic && D.clinic.slot_interval_mins) || 15);
         return {
@@ -734,7 +747,7 @@
         const seen = patients.filter(isSeen);
         const appts = patients.filter((p) => p.type === 'appointment');
         const apptArrived = appts.filter(isArrived);
-        const noShows = appts.filter((p) => p.status === 'no_show');
+        const noShows = appts.filter(isNoShow);
         const resolved = apptArrived.length + noShows.length;
         const waits = patients.map(waitMin).filter((v) => v != null);
         const consults = patients.map(consultMin).filter((v) => v != null);
@@ -1347,16 +1360,32 @@
         }
       }
       async function renderAnomalyChipInner(btn, icon, text, popover) {
-        const thisWeek = computeCurrentWeekRange();
+        // Only days that have finished are compared: today is part way through, so it would always look "down".
+        const fullWeek = computeCurrentWeekRange();
+        const lastFinishedDay = addDays(todayStr(), -1);
+        if (fullWeek.start > lastFinishedDay) {
+          btn.className = 'anomaly-chip calm';
+          icon.textContent = '…';
+          text.textContent = 'Week just started';
+          popover.innerHTML = `
+            <div class="anomaly-eyebrow">This week vs. last week</div>
+            <div class="anomaly-calm-body">
+              <span class="text">A new week has just started. The comparison with last week appears once a full day has passed.</span>
+            </div>
+          `;
+          return;
+        }
+        const thisWeek = { start: fullWeek.start, end: lastFinishedDay < fullWeek.end ? lastFinishedDay : fullWeek.end };
         const lastWeek = computeLastWeekSameSpanRange(thisWeek);
         const scopeDoctorId = myDoctorId || undefined;
 
         const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
         const DAY_FULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-        const todayDow = new Date().getDay();
+        const todayDow = istTodayDate().getDay();
         const diffToMonday = todayDow === 0 ? 6 : todayDow - 1;
-        const thisLabel = diffToMonday === 0 ? `this ${DAY_FULL[0]}` : 'this week';
-        const lastLabel = diffToMonday === 0 ? `last ${DAY_FULL[0]}` : `last week through ${DAY_SHORT[diffToMonday]}`;
+        // The last finished day is yesterday, so the weeks are compared through that weekday.
+        const thisLabel = 'this week so far';
+        const lastLabel = `last week through ${DAY_SHORT[Math.max(0, diffToMonday - 1)]}`;
 
         const [thisInvoices, lastInvoices, thisPatients, lastPatients] = await Promise.all([
           amDoctor ? Promise.resolve([]) : Qlinic.getInvoicesForDateRange(thisWeek.start, thisWeek.end),
@@ -1366,8 +1395,8 @@
         ]);
 
         const sumReceived = (invs) => invs.reduce((sum, inv) => sum + inv.amountReceived, 0);
-        const seenCount = (pats) => pats.filter((p) => p.status === 'waiting' || p.status === 'in_consult' || p.status === 'done' || p.status === 'skipped').length;
-        const noShowCount = (pats) => pats.filter((p) => p.status === 'no_show').length;
+        const seenCount = (pats) => pats.filter(isArrived).length;
+        const noShowCount = (pats) => pats.filter(isNoShow).length;
         const avgConsultMins = (pats) => {
           const timed = pats.filter((p) => p.status === 'done' && p.calledAt && p.doneAt && new Date(p.doneAt) >= new Date(p.calledAt));
           if (!timed.length) return null;
