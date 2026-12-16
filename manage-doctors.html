@@ -150,7 +150,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=157"></script>
+  <script src="clinic-data.js?v=158"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -323,7 +323,7 @@
             <h2 class="modal-title">Edit doctor</h2>
             <div class="doctor-form-field" style="margin-bottom:14px;">
               <label>Name</label>
-              <input type="text" id="editDoctorName" value="${doctor.name.replace(/"/g, '&quot;')}" />
+              <input type="text" id="editDoctorName" value="${Qlinic.escapeHtml(doctor.name)}" />
             </div>
             <div class="doctor-form-field" style="margin-bottom:14px;">
               <label>Gender</label>
@@ -339,7 +339,7 @@
             </div>
             <div class="doctor-form-field" id="editDoctorSpecialtyOtherField" style="margin-bottom:14px;${isKnown ? 'display:none;' : ''}">
               <label>Specify specialty</label>
-              <input type="text" id="editDoctorSpecialtyOther" value="${(!isKnown ? (doctor.specialty || '') : '').replace(/"/g, '&quot;')}" placeholder="e.g. Podiatrist" />
+              <input type="text" id="editDoctorSpecialtyOther" value="${Qlinic.escapeHtml((!isKnown ? (doctor.specialty || '') : ''))}" placeholder="e.g. Podiatrist" />
             </div>
             <div style="display:flex;gap:12px;margin-bottom:14px;">
               <div class="doctor-form-field" style="flex:1;">
@@ -354,16 +354,16 @@
             <div id="editDoctorFeeHint" class="slot-hint" style="display:none;margin-bottom:14px;"></div>
             <div class="doctor-form-field" style="margin-bottom:14px;">
               <label>HPR ID <span style="font-weight:400;color:var(--grey-500);">(optional)</span></label>
-              <input type="text" id="editDoctorHprId" value="${(doctor.hprId || '').replace(/"/g, '&quot;')}" placeholder="e.g., 12-3456-7890-1234" style="text-transform:uppercase;" />
+              <input type="text" id="editDoctorHprId" value="${Qlinic.escapeHtml((doctor.hprId || ''))}" placeholder="e.g., 12-3456-7890-1234" style="text-transform:uppercase;" />
             </div>
             <div style="display:flex;gap:12px;margin-bottom:14px;">
               <div class="doctor-form-field" style="flex:1;">
                 <label>Qualification <span style="font-weight:400;color:var(--grey-500);">(optional)</span></label>
-                <input type="text" id="editDoctorQualification" value="${(doctor.qualification || '').replace(/"/g, '&quot;')}" placeholder="e.g. MBBS, MD" />
+                <input type="text" id="editDoctorQualification" value="${Qlinic.escapeHtml((doctor.qualification || ''))}" placeholder="e.g. MBBS, MD" />
               </div>
               <div class="doctor-form-field" style="flex:1;">
                 <label>Registration no. <span style="font-weight:400;color:var(--grey-500);">(optional)</span></label>
-                <input type="text" id="editDoctorRegistrationNumber" value="${(doctor.registrationNumber || '').replace(/"/g, '&quot;')}" placeholder="e.g. 41893" />
+                <input type="text" id="editDoctorRegistrationNumber" value="${Qlinic.escapeHtml((doctor.registrationNumber || ''))}" placeholder="e.g. 41893" />
               </div>
             </div>
             <p class="panel-note" style="margin:-6px 0 14px;">Qualification and registration number print on this doctor's prescriptions.</p>
@@ -518,12 +518,18 @@
         const qualification = document.getElementById('newDoctorQualification').value.trim();
         const registrationNumber = document.getElementById('newDoctorRegistrationNumber').value.trim();
         const gender = document.getElementById('newDoctorGender').value;
+        // Locked while saving: a double click must not add the doctor twice.
+        const addBtn = e.target.querySelector('button[type="submit"]');
+        if (addBtn && addBtn.disabled) return;
+        if (addBtn) addBtn.disabled = true;
         try {
           await Qlinic.addDoctor({ name, specialty, feeNormal, feeEmergency, hprId, qualification, registrationNumber, gender });
         } catch (err) {
           showToast(err.message || 'Could not add doctor — please try again.');
+          if (addBtn) addBtn.disabled = false;
           return;
         }
+        if (addBtn) addBtn.disabled = false;
         e.target.reset();
         document.getElementById('newDoctorSpecialtyOtherField').style.display = 'none';
         clearNewDoctorFeeHint();

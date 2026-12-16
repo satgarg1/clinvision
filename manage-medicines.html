@@ -217,7 +217,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=157"></script>
+  <script src="clinic-data.js?v=158"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -336,7 +336,8 @@
         document.getElementById('batchesBody').innerHTML = batches.map((b) => {
           let expiryFlag = '';
           if (b.expiryDate) {
-            const days = Math.round((new Date(b.expiryDate) - today) / 86400000);
+            // Whole days between two India dates (a date alone is read as UTC midnight on both sides, so no off-by-one).
+            const days = Math.round((Date.parse(b.expiryDate + 'T00:00:00Z') - Date.parse(Qlinic.getTodayDate() + 'T00:00:00Z')) / 86400000);
             if (days < 0) expiryFlag = `<span class="badge" style="background:var(--danger-bg); color:var(--danger);">Expired</span>`;
             else if (days <= 60) expiryFlag = `<span class="badge" style="background:var(--danger-bg); color:var(--danger);">Expiring in ${days} days</span>`;
           }

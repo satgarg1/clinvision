@@ -171,7 +171,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=157"></script>
+  <script src="clinic-data.js?v=158"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -335,13 +335,13 @@
             <h2 class="modal-title">Edit team member</h2>
             <div class="doctor-form-field" style="margin-bottom:14px;">
               <label>Full name</label>
-              <input type="text" id="editStaffName" value="${(person.fullName || '').replace(/"/g, '&quot;')}" />
+              <input type="text" id="editStaffName" value="${Qlinic.escapeHtml((person.fullName || ''))}" />
             </div>
             <div class="doctor-form-field" style="margin-bottom:14px;">
               <label>Phone <span class="sub-line">(for phone login)</span></label>
               <div style="display:flex;gap:8px;">
                 <input type="text" value="+91" disabled style="flex:0 0 60px;text-align:center;" />
-                <input type="tel" id="editStaffPhone" inputmode="numeric" maxlength="10" placeholder="10 digit number" value="${(person.phone || '').replace(/"/g, '&quot;')}" style="flex:1;min-width:0;" />
+                <input type="tel" id="editStaffPhone" inputmode="numeric" maxlength="10" placeholder="10 digit number" value="${Qlinic.escapeHtml((person.phone || ''))}" style="flex:1;min-width:0;" />
               </div>
             </div>
             <div class="doctor-form-field" style="margin-bottom:14px;">

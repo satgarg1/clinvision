@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<!-- The address of this page holds the patient's private queue code, so it is not passed on to the fonts and script servers. -->
+<meta name="referrer" content="no-referrer" />
 <title>Your queue status: ClinVision</title>
 <base href="/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -196,7 +198,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=157"></script>
+  <script src="clinic-data.js?v=158"></script>
   <script>
     (async function () {
       const params = new URLSearchParams(window.location.search);
@@ -824,8 +826,8 @@
           : T.tokenLabelGeneric;
 
         const doctorStatusBlock = document.getElementById('doctorStatusBlock');
-        if (data.doctorStatus && data.doctorStatus !== 'on_time') {
-          const base = T.doctorStatusSentence[data.doctorStatus] || `Doctor status: ${data.doctorStatus}`;
+        if (data.doctorStatus && data.doctorStatus !== 'on_time' && T.doctorStatusSentence[data.doctorStatus]) {
+          const base = T.doctorStatusSentence[data.doctorStatus] || '';
           const notePart = Qlinic.isRealStatusReason(data.doctorStatusNote)
             ? `: <span class="doc-note-quote">"${Qlinic.escapeHtml(data.doctorStatusNote)}"</span>`
             : '';
@@ -941,8 +943,8 @@
       function detailsSummaryHtml(data) {
         const lines = [];
 
-        if (data.doctorStatus && data.doctorStatus !== 'on_time') {
-          const base = T.doctorStatusSentence[data.doctorStatus] || `Doctor status: ${data.doctorStatus}`;
+        if (data.doctorStatus && data.doctorStatus !== 'on_time' && T.doctorStatusSentence[data.doctorStatus]) {
+          const base = T.doctorStatusSentence[data.doctorStatus] || '';
           const notePart = Qlinic.isRealStatusReason(data.doctorStatusNote)
             ? `: <span class="doc-note-quote">"${Qlinic.escapeHtml(data.doctorStatusNote)}"</span>`
             : '';

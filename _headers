@@ -1,0 +1,12 @@
+# Used when the site is served by Cloudflare (ignored by GitHub Pages).
+# Safe, standard protections that cannot change how a page looks or works.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+
+# A patient's queue link holds a private code, so it is never passed on as a referrer.
+/queue.html
+  Referrer-Policy: no-referrer
+/q/*
+  Referrer-Policy: no-referrer

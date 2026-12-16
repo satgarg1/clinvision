@@ -569,7 +569,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=157"></script>
+  <script src="clinic-data.js?v=158"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -796,6 +796,8 @@
         statePicker.setValue(state);
       }
 
+      // The saved pincode counts as already looked up, so tabbing through the field does not rewrite the saved city and state.
+      let lastLookedUpPincode = '';
       async function loadClinic() {
         const clinic = await Qlinic.getClinic();
         if (!clinic) return;
@@ -827,9 +829,9 @@
         openingTimePicker.setValue((clinic.opening_time || '09:00').slice(0, 5));
         closingTimePicker.setValue((clinic.closing_time || '18:00').slice(0, 5));
         setWeeklyOffDays(clinic.weekly_off_days);
+        lastLookedUpPincode = String(clinic.pincode || '').trim();
       }
 
-      let lastLookedUpPincode = '';
       async function runPincodeLookup(value) {
         const clean = (value || '').trim();
         if (clean.length !== 6 || clean === lastLookedUpPincode) return;

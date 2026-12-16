@@ -245,6 +245,9 @@
       if (event === 'failed') {
         failed = true;
         showProblem("Can't reach ClinVision", 'Check your internet connection. Nothing you entered has been lost.', false);
+      } else if (event === 'ok' && failed && Qlinic.netState.pending === 0) {
+        // One request failed but the connection is back and others are getting through: carry on.
+        failed = false;
       }
       return;
     }

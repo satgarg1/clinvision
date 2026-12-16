@@ -310,7 +310,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=157"></script>
+  <script src="clinic-data.js?v=158"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -2106,7 +2106,8 @@
       async function updateRxHistoryChip(patient) {
         const btn = document.getElementById('rxHistoryChip');
         const textEl = document.getElementById('rxHistoryChipText');
-        if (!patient) {
+        // Reception cannot read prescriptions (the server would refuse every refresh), so the chip stays off for them.
+        if (!patient || !(amAdmin || amDoctor)) {
           rxHistoryPatientId = null;
           rxPastPrescriptions = [];
           btn.disabled = true;

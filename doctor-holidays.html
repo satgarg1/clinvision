@@ -202,7 +202,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=157"></script>
+  <script src="clinic-data.js?v=158"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -532,7 +532,7 @@
             </div>
             <div class="doctor-form-field" style="margin-bottom:14px;">
               <label>Reason (optional)</label>
-              <input type="text" id="editHolidayNote" value="${holiday.note.replace(/"/g, '&quot;')}" placeholder="e.g. Family wedding" />
+              <input type="text" id="editHolidayNote" value="${Qlinic.escapeHtml(holiday.note)}" placeholder="e.g. Family wedding" />
             </div>
             <div class="modal-actions">
               <button type="button" class="btn-sm primary" id="editHolidaySaveBtn">Save</button>

@@ -188,7 +188,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=157"></script>
+  <script src="clinic-data.js?v=158"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -1372,7 +1372,8 @@
         if (highlightIdx !== -1) waitingPage = Math.floor(highlightIdx / WAITING_PAGE_SIZE);
 
         const totalWaitingPages = Math.max(1, Math.ceil(waitingList.length / WAITING_PAGE_SIZE));
-        if (waitingPage >= totalWaitingPages) waitingPage = 0;
+        // When the last patient of the last page leaves, stay on the new last page instead of jumping back to page 1.
+        if (waitingPage >= totalWaitingPages) waitingPage = totalWaitingPages - 1;
         const waitingPageItems = waitingList.slice(waitingPage * WAITING_PAGE_SIZE, waitingPage * WAITING_PAGE_SIZE + WAITING_PAGE_SIZE);
 
         const totalBookedPages = Math.max(1, Math.ceil(bookedList.length / BOOKED_PAGE_SIZE));

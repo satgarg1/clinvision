@@ -2036,7 +2036,9 @@
   function whatsappPhoneDigits(phone) {
     const digits = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
     if (digits.length === 10) return '91' + digits;
-    return digits.length >= 11 && digits.length <= 15 ? digits : null;
+    // Already with the country code: only an Indian number (91 and 10 digits). Anything else is more likely a typing
+    // mistake that would open a chat with a stranger.
+    return /^91[0-9]{10}$/.test(digits) ? digits : null;
   }
 
   function hindiTimeLabel(minutes) {
@@ -2175,10 +2177,8 @@
           ` – ${clinic.name}`;
       }
 
-      const { error } = await sb.from('notifications').insert({
-        clinic_id: clinicId, patient_id: patientId, phone, message,
-      });
-      if (error) throw error;
+      // The text is only shown to reception (the booking preview). It is no longer saved in a table: nothing
+      // ever read it, and it kept patients' phone numbers for no reason.
       return message;
     } catch (err) {
       console.warn('Could not queue patient notification:', err);
@@ -2737,6 +2737,8 @@
       try { await sb.auth.signOut({ scope: 'local' }); } catch (e2) { /* nothing more to do */ }
     }
     clearStoredSessions();
+    // The closed-day popup remembers the last user's email; it must not stay on a shared PC.
+    try { localStorage.removeItem('qlinic_closure_popup_seen'); } catch (e) { /* storage blocked */ }
     currentClinicId = null;
     currentClinic = null;
     // Per-user caches: the next login on this page must not see the last

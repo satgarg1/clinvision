@@ -306,7 +306,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=157"></script>
+  <script src="clinic-data.js?v=158"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -1000,12 +1000,12 @@
         backdrop.innerHTML = `
           <div class="modal-card">
             <h2 class="modal-title">Edit admin</h2>
-            <div class="doctor-form-field"><label>Full name</label><input id="editAdminName" value="${(admin.fullName || '').replace(/"/g, '&quot;')}" /></div>
+            <div class="doctor-form-field"><label>Full name</label><input id="editAdminName" value="${Qlinic.escapeHtml((admin.fullName || ''))}" /></div>
             <div class="doctor-form-field">
               <label>Phone</label>
               <div style="display:flex;gap:8px;">
                 <input type="text" value="+91" disabled style="flex:0 0 60px;text-align:center;" />
-                <input type="tel" id="editAdminPhone" inputmode="numeric" maxlength="10" value="${(admin.phone || '').replace(/"/g, '&quot;')}" style="flex:1;min-width:0;" />
+                <input type="tel" id="editAdminPhone" inputmode="numeric" maxlength="10" value="${Qlinic.escapeHtml((admin.phone || ''))}" style="flex:1;min-width:0;" />
               </div>
             </div>
             <div class="modal-actions">
