@@ -910,6 +910,7 @@
       statusNote: row.status_note,
       statusUpdatedAt: row.status_updated_at,
       isActive: row.is_active,
+      createdAt: row.created_at,
       feeNormal: row.fee_normal,
       feeEmergency: row.fee_emergency,
       dayClosedAt: row.day_closed_at,
@@ -1617,6 +1618,22 @@
       seenIds.add(row.id);
       return true;
     });
+  }
+
+  // Visits where the patient arrived but was never seen ("not here", or left and was marked no-show). Insights uses
+  // them to know that a patient has been before; the Patient Directory does not count them.
+  async function getArrivedNotSeenVisits(doctorId) {
+    const clinicId = await ensureClinicContext();
+    if (!clinicId) return [];
+    const rows = await fetchAllRows((from, to) => {
+      let query = sb.from('patients').select('id, name, phone, token_date')
+        .eq('clinic_id', clinicId)
+        .in('status', ['skipped', 'no_show'])
+        .not('arrived_at', 'is', null);
+      if (doctorId) query = query.eq('doctor_id', doctorId);
+      return query.order('token_date', { ascending: true }).order('id', { ascending: true }).range(from, to);
+    });
+    return rows.map((r) => ({ name: r.name, phone: r.phone, tokenDate: r.token_date }));
   }
 
   async function getPatientDirectory() {
@@ -4059,6 +4076,7 @@
     updatePatientContact,
     getPatientLookupByPhone,
     getPatientDirectory,
+    getArrivedNotSeenVisits,
     checkFollowUpEligibility,
     getBillingPatientLookup,
     createInvoice,

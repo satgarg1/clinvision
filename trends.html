@@ -91,7 +91,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=159"></script>
+  <script src="clinic-data.js?v=160"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -170,25 +170,25 @@
         return { start: toDateStr(first), end: lastStr > tStr ? tStr : lastStr };
       }
       function computeLastMonthRange() {
-        const today = new Date();
+        const today = istTodayDate();
         const firstOfThisMonth = new Date(today.getFullYear(), today.getMonth(), 1);
         const lastOfLastMonth = new Date(firstOfThisMonth.getFullYear(), firstOfThisMonth.getMonth(), 0);
         const firstOfLastMonth = new Date(lastOfLastMonth.getFullYear(), lastOfLastMonth.getMonth(), 1);
         return { start: toDateStr(firstOfLastMonth), end: toDateStr(lastOfLastMonth) };
       }
       function computeLastNMonthsRange(n) {
-        const today = new Date();
+        const today = istTodayDate();
         const firstOfThisMonth = new Date(today.getFullYear(), today.getMonth(), 1);
         const end = new Date(firstOfThisMonth.getFullYear(), firstOfThisMonth.getMonth(), 0);
         const start = new Date(firstOfThisMonth.getFullYear(), firstOfThisMonth.getMonth() - n, 1);
         return { start: toDateStr(start), end: toDateStr(end) };
       }
       const CURRENT_FY_START_YEAR = (() => {
-        const today = new Date();
+        const today = istTodayDate();
         return today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
       })();
       function computeCurrentFYRange() {
-        const today = new Date();
+        const today = istTodayDate();
         const start = new Date(CURRENT_FY_START_YEAR, 3, 1);
         const naturalEnd = new Date(CURRENT_FY_START_YEAR + 1, 2, 31);
         const tStr = toDateStr(today);
@@ -342,6 +342,10 @@
         const [y, m, d] = range.start.split('-').map(Number);
         const isWeek = rangePreset === 'currentweek' || rangePreset === 'lastweek';
         if (isWeek && rangePreset === 'currentweek') return { start: addDays(range.start, -7), end: addDays(range.end, -7) };
+        // Whole-month periods are compared with the same number of calendar months just before them (counting days
+        // back instead dropped a day or two, because months are not all the same length).
+        const wholeMonths = { last3months: 3, last6months: 6, last12months: 12, lastfy: 12 }[rangePreset];
+        if (wholeMonths) return { start: toDateStr(new Date(y, m - 1 - wholeMonths, 1)), end: toDateStr(new Date(y, m - 1, 0)) };
         if (d === 1 && !isWeek && range.start.slice(0, 7) === range.end.slice(0, 7)) {
           const ps = new Date(y, m - 2, 1);
           const pe = new Date(y, m - 1, 0);
@@ -372,14 +376,17 @@
       }
 
       // ---- small html builders -------------------------------------------
-      function deltaHtml(cur, prev, lowerIsBetter) {
-        if (cur == null || prev == null || prev <= 0) return '';
-        const pct = Math.round(((cur - prev) / prev) * 100);
+      // lowerIsBetter: true, false, or 'neutral' (no colour). asPoints is for figures that are already percentages:
+      // a no-show rate going from 10% to 20% is "10 points", not "100%".
+      function deltaHtml(cur, prev, lowerIsBetter, asPoints) {
+        if (cur == null || prev == null || (!asPoints && prev <= 0)) return '';
+        const pct = asPoints ? +(cur - prev).toFixed(1) : Math.round(((cur - prev) / prev) * 100);
         // colour says good or bad: for waiting time and no-show rate a rise is bad (red) and a fall is good (green)
-        const good = lowerIsBetter ? pct < 0 : pct > 0, bad = lowerIsBetter ? pct > 0 : pct < 0;
+        const neutral = lowerIsBetter === 'neutral';
+        const good = !neutral && (lowerIsBetter ? pct < 0 : pct > 0), bad = !neutral && (lowerIsBetter ? pct > 0 : pct < 0);
         const cls = good ? 'up' : bad ? 'down' : 'flat';
         const arrow = pct > 0 ? '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>' : pct < 0 ? '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>' : '';
-        return `<div class="in-delta ${cls}"><span class="in-delta-n">${arrow ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${arrow}</svg>` : ''}${Math.abs(pct)}%</span><span class="in-delta-c">vs ${esc(compareLabel())}</span></div>`;
+        return `<div class="in-delta ${cls}"><span class="in-delta-n">${arrow ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${arrow}</svg>` : ''}${Math.abs(pct)}${asPoints ? ' pts' : '%'}</span><span class="in-delta-c">vs ${esc(compareLabel())}</span></div>`;
       }
       const ICONS = {
         users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -493,7 +500,12 @@
       function donutBlock(parts, bigText, smallText, size = 210) {
         const total = parts.reduce((s, p) => s + p.value, 0);
         if (!total) return empty('Nothing to show for this period.');
-        const leg = parts.map((p) => `<div class="in-dleg"><i style="background:${p.color}"></i><span>${esc(p.label)}</span><b>${Math.round(100 * p.value / total)}%</b></div>`).join('');
+        // Largest remainder rounding, so the shares always add up to exactly 100%.
+        const shares = parts.map((p) => 100 * p.value / total);
+        const rounded = shares.map(Math.floor);
+        shares.map((v, i) => [v - rounded[i], i]).sort((a, b) => b[0] - a[0])
+          .slice(0, 100 - rounded.reduce((a, b) => a + b, 0)).forEach(([, i]) => { rounded[i] += 1; });
+        const leg = parts.map((p, i) => `<div class="in-dleg"><i style="background:${p.color}"></i><span>${esc(p.label)}</span><b>${rounded[i]}%</b></div>`).join('');
         return `<div class="in-donut-block">${donut(parts, bigText, smallText, size)}<div class="in-dlegs">${leg}</div></div>`;
       }
       function hbars(rows) {
@@ -719,28 +731,43 @@
       const UTIL_HELP = 'Time your doctors spent with patients as a share of the time the clinic was open. It uses the consultation times recorded on each visit, your opening hours, weekly off days, closed dates and doctor holidays. You do not need to enter a waiting room capacity.';
 
       // Capacity comes from doctors' time, not from booking limits. Every doctor counts for each
-      // working day they were not on holiday, for the hours the clinic was open.
-      function capacity(range, docs, avgConsult) {
+      // working day they were not on holiday, from the day they joined, for the hours the clinic was open.
+      const istDateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+      function capacity(range, docs, avgConsult, visits) {
         const hrs = clinicHours();
         if (!docs.length || hrs.closeMin <= hrs.openMin) return null;
         const off = offDaySet();
-        const workDates = dateList(range).filter((d) => !off.has(dayNameOf(d)) && !D.closures.has(d));
+        const scheduled = (d) => !off.has(dayNameOf(d)) && !D.closures.has(d);
+        // A day on which patients came counts as a working day even if it was marked closed or is a weekly off,
+        // otherwise their time is counted with no open time to set it against.
+        const came = new Set(visits.map((p) => p.tokenDate));
+        const workDates = dateList(range).filter((d) => scheduled(d) || came.has(d));
         const hoursOpen = (hrs.closeMin - hrs.openMin) / 60;
         // Today is only part way through: it counts for the share of opening hours that has passed, not a whole day.
         const todayKey = todayStr();
         const nowMin = Qlinic.istMinutesOfDay ? Qlinic.istMinutesOfDay(new Date()) : null;
         const todayShare = nowMin == null ? 1 : Math.max(0, Math.min(1, (nowMin - hrs.openMin) / (hrs.closeMin - hrs.openMin)));
         const dayWeight = (x) => (x === todayKey ? todayShare : 1);
-        let doctorDays = 0;
+        // doctorDays counts today only as far as it has gone (for utilisation); fullDoctorDays counts whole days
+        // (for "how many doctors, and how many patients an hour", which today's clock must not change).
+        let doctorDays = 0, fullDoctorDays = 0;
         docs.forEach((d) => {
+          const own = new Set(visits.filter((p) => p.doctorId === d.id).map((p) => p.tokenDate));
+          const ownDates = [...own].sort();
+          const joined = d.createdAt ? istDateFormat.format(new Date(d.createdAt)) : range.start;
+          const from = ownDates.length && ownDates[0] < joined ? ownDates[0] : joined;
+          const to = d.isActive === false ? (ownDates[ownDates.length - 1] || '') : range.end;
           const hol = D.holidays.get(d.id);
-          (hol ? workDates.filter((x) => !hol.has(x)) : workDates).forEach((x) => { doctorDays += dayWeight(x); });
+          workDates.filter((x) => x >= from && x <= to && (own.has(x) || (scheduled(x) && !(hol && hol.has(x)))))
+            .forEach((x) => { doctorDays += dayWeight(x); fullDoctorDays += 1; });
         });
         const measured = avgConsult != null && avgConsult >= 3;
         const minutesEach = measured ? avgConsult : ((D.clinic && D.clinic.slot_interval_mins) || 15);
         return {
-          workDays: workDates.length, doctorDays, hoursOpen, doctorCount: docs.length, minutesEach, measured,
-          perHour: workDates.length ? (doctorDays / workDates.length) * 60 / minutesEach : 0,
+          workDays: workDates.length, doctorDays, fullDoctorDays, hoursOpen, doctorCount: docs.length, minutesEach, measured,
+          // The hour-by-hour views leave out weekly off days, so their daily average does too.
+          hourDays: workDates.filter((d) => !off.has(dayNameOf(d))).length,
+          perHour: workDates.length ? (fullDoctorDays / workDates.length) * 60 / minutesEach : 0,
           availableMinutes: doctorDays * hoursOpen * 60,
         };
       }
@@ -756,7 +783,7 @@
         const avgConsult = mean(consults);
         // Doctors on the clinic now, plus anyone who saw patients in this period but has since left
         const seenBy = new Set(seen.map((p) => p.doctorId));
-        const cap = capacity(range, D.doctors.filter((d) => d.isActive !== false || seenBy.has(d.id)), avgConsult);
+        const cap = capacity(range, D.doctors.filter((d) => d.isActive !== false || seenBy.has(d.id)), avgConsult, arrived);
         const revenue = invoices.reduce((s, i) => s + (i.amountReceived || 0), 0);
         return {
           patients, arrived, seen, appts, apptArrived, noShows,
@@ -767,7 +794,8 @@
           utilisation: cap && avgConsult != null && cap.availableMinutes > 0 ? Math.min(100, seen.length * avgConsult / cap.availableMinutes * 100) : null,
           invoices, revenue, invoiceCount: invoices.length,
           followUps: invoices.filter((i) => i.feeType === 'waived').length,
-          uniqueBilled: new Set(invoices.map((i) => i.patientId || i.patientPhone || i.id)).size,
+          // Per person (phone and name), not per visit: each visit has its own patient row.
+          uniqueBilled: new Set(invoices.map((i) => (i.patientPhone ? personKeyOf(i.patientPhone, i.patientName) : (i.patientId || i.id)))).size,
         };
       }
       function bucketSeries(range, patients, invoices, gran) {
@@ -875,8 +903,8 @@
         ];
         if (!amDoctor) items.push(kpi('green', 'rupee', money(cur.revenue), 'Revenue', deltaHtml(cur.revenue, old.revenue)));
         items.push(kpi('purple', 'clock', cur.avgWait == null ? 'No data' : `${Math.round(cur.avgWait)} min`, 'Avg waiting time', deltaHtml(cur.avgWait, old.avgWait, true)));
-        items.push(kpi('red', 'calx', cur.noShowRate == null ? 'No data' : `${cur.noShowRate.toFixed(1)}%`, 'No-show rate', deltaHtml(cur.noShowRate, old.noShowRate, true)));
-        items.push(kpi('teal', 'bars', utilText(cur.utilisation), 'Clinic utilisation', deltaHtml(cur.utilisation, old.utilisation), UTIL_HELP));
+        items.push(kpi('red', 'calx', cur.noShowRate == null ? 'No data' : `${cur.noShowRate.toFixed(1)}%`, 'No-show rate', deltaHtml(cur.noShowRate, old.noShowRate, true, true)));
+        items.push(kpi('teal', 'bars', utilText(cur.utilisation), 'Clinic utilisation', deltaHtml(cur.utilisation, old.utilisation, false, true), UTIL_HELP));
         if (!amDoctor) items.push(kpi('purple', 'repeat', num(cur.followUps), 'Follow up visits', deltaHtml(cur.followUps, old.followUps)));
 
         // patient journey (appointments)
@@ -888,8 +916,9 @@
         const pctOf = (a, b) => (b ? `${Math.round(100 * a / b)}%` : null);
         const step = (val, label, pct, cls) => `<div class="in-step ${cls}"><div class="in-step-v">${num(val)}</div><div class="in-step-l">${label}</div>${pct ? `<div class="in-step-p">${pct}</div>` : ''}</div>`;
         const arrow = '<svg class="in-step-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
-        const apptIds = new Set(cur.appts.map((p) => p.id));
-        const followBilled = D.invoicesRaw.filter((i) => i.feeType === 'waived' && apptIds.has(i.patientId)).length;
+        // A part of "Billed": patients who were seen and whose bill was a free follow up.
+        const freeFollowUp = new Set(D.invoicesRaw.filter((i) => i.feeType === 'waived').map((i) => i.patientId));
+        const followBilled = cur.appts.filter((p) => isSeen(p) && freeFollowUp.has(p.id)).length;
         const steps = [step(booked, 'Booked', null, 'a'), arrow, step(arrivedA, 'Arrived', pctOf(arrivedA, booked), 'b'), arrow, step(seenA, 'Seen', pctOf(seenA, arrivedA), 'b')];
         if (!amDoctor) steps.push(arrow, step(billedA, 'Billed', pctOf(billedA, seenA), 'a'), arrow, step(followBilled, 'Follow up', pctOf(followBilled, billedA), 'b'));
         const journey = card('Patient journey', `<div class="in-journey">${steps.join('')}</div><p class="in-note">Appointments only. Each step shows the share of the step before it. Walk ins start at Arrived.</p>`, { sub: '(Conversion)' });
@@ -905,12 +934,14 @@
         else if (mode === 'Revenue') chart = comboChart(ser.labels, ser.revenue, rolling(ser.revenue, gran), { fmt: moneyShort, tipFmt: money, barColor: '#99e6d3', lineColor: C.green, tips: ser.tips, barName: 'Revenue', lineName: avgName(gran), aria: 'Revenue over time' }) + legend([['Revenue', '#99e6d3'], [avgName(gran), C.green]]) + avgNote(gran);
         else chart = comboChart(ser.labels, ser.wait, null, { fmt: (v) => `${Math.round(v)}m`, tipFmt: (v) => `${v} min`, tips: ser.tips, barName: 'Average wait', barColor: '#c4b5fd', aria: 'Average wait over time' }) + legend([['Average wait (minutes)', '#c4b5fd']]);
         const daily = bucketSeries(D.range, D.cur.patients, [], 'day');
-        const withData = daily.seen.map((v, i) => ({ v, label: daily.labels[i] })).filter((x) => x.v > 0);
+        const withData = daily.seen.map((v, i) => ({ v, label: daily.labels[i], day: daily.keys[i] })).filter((x) => x.v > 0);
+        const finished = withData.filter((x) => x.day < todayStr());
         const peak = withData.length ? withData.reduce((a, b) => (b.v > a.v ? b : a)) : null;
-        const quiet = withData.length ? withData.reduce((a, b) => (b.v < a.v ? b : a)) : null;
-        const avgDay = withData.length ? Math.round(withData.reduce((s, x) => s + x.v, 0) / withData.length) : null;
-        const side = [['green', 'bars', 'Peak day', peak, peak && `${num(peak.v)} patients`], ['teal', 'cal', 'Daily average', avgDay != null ? {} : null, avgDay != null && `${num(avgDay)} patients`], ['red', 'cal', 'Quietest day', quiet, quiet && `${num(quiet.v)} patients`]]
-          .map(([t, ic, l, obj, val]) => `<div class="in-side-stat"><div class="in-side-ic in-tone-${t}">${svgIcon(ICONS[ic], 22)}</div><div><div class="in-side-l">${l}</div><div class="in-side-v">${obj ? val : 'No data'}</div><div class="in-side-s">${obj && obj.label ? esc(obj.label) : l === 'Daily average' ? 'on days with visits' : ''}</div></div></div>`).join('');
+        const quiet = finished.length ? finished.reduce((a, b) => (b.v < a.v ? b : a)) : null;
+        const avgDay = finished.length ? +(finished.reduce((s, x) => s + x.v, 0) / finished.length).toFixed(1) : null;
+        const patientsText = (n) => `${n.toLocaleString('en-IN')} patient${n === 1 ? '' : 's'}`;
+        const side = [['green', 'bars', 'Peak day', peak, peak && patientsText(peak.v)], ['teal', 'cal', 'Daily average', avgDay != null ? {} : null, avgDay != null && patientsText(avgDay)], ['red', 'cal', 'Quietest day', quiet, quiet && patientsText(quiet.v)]]
+          .map(([t, ic, l, obj, val]) => `<div class="in-side-stat"><div class="in-side-ic in-tone-${t}">${svgIcon(ICONS[ic], 22)}</div><div><div class="in-side-l">${l}</div><div class="in-side-v">${obj ? val : 'No data'}</div><div class="in-side-s">${obj && obj.label ? esc(obj.label) : l === 'Daily average' ? 'finished days with visits' : ''}</div></div></div>`).join('');
         const trend = card('Clinic activity trend', `<div class="in-trend-grid"><div>${ser.seen.some((v) => v) || ser.revenue.some((v) => v) ? chart : empty('No visits in this period.')}</div><div class="in-side">${side}</div></div>`, { sub: `(${esc(presetLabelShort())})`, right: segBtns('ovSeries', modes, mi) });
         return kpiRow(items, 3) + journey + trend;
       }
@@ -956,7 +987,7 @@
           kpi('blue', 'cal', num(booked), 'Appointments booked', deltaHtml(booked, oBooked)),
           kpi('green', 'check', num(arrivedA), 'Appointments arrived', sub(booked ? `${Math.round(100 * arrivedA / booked)}% of booked` : '')),
           kpi('blue', 'users', num(seenA), 'Appointments seen', sub(arrivedA ? `${Math.round(100 * seenA / arrivedA)}% of arrived` : '')),
-          kpi('red', 'calx', cur.noShowRate == null ? 'No data' : `${cur.noShowRate.toFixed(1)}%`, 'No-show rate', deltaHtml(cur.noShowRate, old.noShowRate, true)),
+          kpi('red', 'calx', cur.noShowRate == null ? 'No data' : `${cur.noShowRate.toFixed(1)}%`, 'No-show rate', deltaHtml(cur.noShowRate, old.noShowRate, true, true)),
         ], 4);
         const w = cur.waits;
         const counts = [0, 0, 0, 0, 0];
@@ -1036,7 +1067,7 @@
         const bd = byDow.indexOf(Math.max(...byDow));
         const items = kpiRow([
           kpi('green', 'users', num(arrived.length), 'Total arrivals', deltaHtml(arrived.length, old.arrivedCount)),
-          kpi('teal', 'bars', utilText(cur.utilisation), 'Clinic utilisation', deltaHtml(cur.utilisation, old.utilisation), UTIL_HELP),
+          kpi('teal', 'bars', utilText(cur.utilisation), 'Clinic utilisation', deltaHtml(cur.utilisation, old.utilisation, false, true), UTIL_HELP),
           kpi('red', 'clock', busiestHour ? formatHourLabel(busiestHour[0]) : 'No data', 'Busiest hour', busiestHour ? sub(`${num(busiestHour[1])} arrivals`) : ''),
           kpi('purple', 'cal', opArrived.length ? dowNames[bd] : 'No data', 'Busiest day', opArrived.length ? sub(`${num(byDow[bd])} arrivals`) : ''),
           kpi('pink', 'clock', cur.avgWait == null ? 'No data' : `${Math.round(cur.avgWait)} min`, 'Avg wait time', deltaHtml(cur.avgWait, old.avgWait, true)),
@@ -1045,10 +1076,10 @@
         const hrs = clinicHours().hours;
         let demand = empty('No arrivals during clinic hours in this period.');
         if (opArrived.length) {
-          const days = cap ? Math.max(1, cap.workDays) : Math.max(1, dateList(D.range).length);
+          const days = cap ? Math.max(1, cap.hourDays) : Math.max(1, dateList(D.range).length);
           const arr = hrs.map((h) => +((byHour[h] || 0) / days).toFixed(1));
           const capArr = cap ? hrs.map(() => +cap.perHour.toFixed(1)) : null;
-          const docs = cap ? +(cap.doctorDays / Math.max(1, cap.workDays)).toFixed(1) : 0;
+          const docs = cap ? +(cap.fullDoctorDays / Math.max(1, cap.workDays)).toFixed(1) : 0;
           const capNote = cap ? `<p class="in-note">Capacity is how many patients your doctors can see in an hour: ${docs} doctor${docs === 1 ? '' : 's'}${Number.isInteger(docs) ? '' : ' on an average day'} × 60 minutes ÷ ${+cap.minutesEach.toFixed(1)} minutes per consultation = ${+cap.perHour.toFixed(1)} patients an hour${cap.measured ? ', using the average consultation time recorded in this period' : ', using your slot length because no consultation times are recorded yet'}.</p>` : '';
           const hourTip = (i) => `${formatHourLabel(hrs[i])} to ${formatHourLabel((hrs[i] + 1) % 24)}\nArrivals: ${arr[i]} on an average working day${capArr ? `\nCapacity: ${capArr[i]} patients an hour` : ''}`;
           demand = areaPair(hrs.map(formatHourLabel), arr, capArr, C.blue, C.teal, { tipAt: hourTip }) + legend(capArr ? [['Arrivals per working day', C.blue], ['Doctor capacity per hour', C.teal]] : [['Arrivals per working day', C.blue]]) + capNote + outsideNote(outsideN);
@@ -1148,19 +1179,28 @@
         const today = todayStr();
         const docId = myDoctorId || undefined;
         const endC = range.end > today ? today : range.end;
-        const rxFrom = addDays(range.start, -60);
+        // A follow up due in this period may have been written up to a year earlier.
+        const rxs = await Qlinic.getClinicPrescriptionsByDate({ date: addDays(range.start, -366), endDate: range.end, doctorId: docId }).catch(() => null);
+        // Visits are read back far enough to see the return for the oldest of those follow ups, and no further.
+        let rxFrom = addDays(range.start, -60);
+        (rxs || []).forEach((r) => {
+          if (!r.followUpDate || r.followUpDate < range.start || r.followUpDate > range.end) return;
+          const written = istDateFormat.format(new Date(r.createdAt));
+          if (written < rxFrom) rxFrom = written;
+        });
         const cohortFrom = addDays(endC, -183);
         const from = cohortFrom < rxFrom ? cohortFrom : rxFrom;
         const to = addDays(range.end, 7) < today ? addDays(range.end, 7) : today;
-        const [before, after, directory, rxs] = await Promise.all([
+        const [before, after, directory, earlier] = await Promise.all([
           from < range.start ? Qlinic.getPatientsInRange(from, addDays(range.start, -1), docId).catch(() => null) : Promise.resolve([]),
           to > range.end ? Qlinic.getPatientsInRange(addDays(range.end, 1), to, docId).catch(() => null) : Promise.resolve([]),
           dirCache ? Promise.resolve(dirCache) : Qlinic.getPatientDirectory().then((d) => { dirCache = d; return d; }).catch(() => null),
-          Qlinic.getClinicPrescriptionsByDate({ date: rxFrom, endDate: range.end, doctorId: docId }).catch(() => null),
+          // Visits where the patient came but was never seen (left, or "not here"): the directory leaves them out.
+          Qlinic.getArrivedNotSeenVisits(docId).catch(() => []),
         ]);
         if (historyLoadingKey !== key) return; // a newer period replaced this request
         historyLoadingKey = null;
-        historyCache = { key, before, after, directory, rxs, at: Date.now(), ok: !!(before && after && rxs) };
+        historyCache = { key, before, after, directory, rxs, earlier, at: Date.now(), ok: !!(before && after && rxs) };
         if (ui.tab === 'patients' && D && histKey(D.range) === key) renderBody();
       }
       function renderPatients() {
@@ -1179,6 +1219,11 @@
         // not in it, so their earliest visit we can see is their first.
         const first = {};
         if (dirOk) hist.directory.forEach((e) => { if (e.phone) first[personKeyOf(e.phone, e.name)] = e.firstVisitDate; });
+        if (hist) (hist.earlier || []).forEach((v) => {
+          if (!v.phone) return;
+          const k = personKeyOf(v.phone, v.name);
+          if (!first[k] || v.tokenDate < first[k]) first[k] = v.tokenDate;
+        });
         const earliest = {};
         allVisits.forEach((p) => { const k = patientKey(p); if (!(k in earliest) || p.tokenDate < earliest[k]) earliest[k] = p.tokenDate; });
         const firstOf = (k) => (first[k] && earliest[k] ? (first[k] < earliest[k] ? first[k] : earliest[k]) : (first[k] || earliest[k]));
@@ -1312,8 +1357,8 @@
         const oldConsult = old.avgConsult;
         const items = kpiRow([
           kpi('green', 'person', num(active), amDoctor ? 'Your profile' : 'Active doctors'),
-          kpi('blue', 'users', active ? num(cur.seenCount / active) : '0', amDoctor ? 'Patients seen' : 'Avg patients per doctor', sub('in this period')),
-          kpi('teal', 'clock', cur.avgConsult == null ? 'No data' : `${Math.round(cur.avgConsult)} min`, 'Avg consultation time', deltaHtml(cur.avgConsult, oldConsult)),
+          kpi('blue', 'users', docs.length ? (+(cur.seenCount / docs.length).toFixed(1)).toLocaleString('en-IN') : '0', amDoctor ? 'Patients seen' : 'Avg patients per doctor', sub(docs.length > active ? 'including doctors who have left' : 'in this period')),
+          kpi('teal', 'clock', cur.avgConsult == null ? 'No data' : `${Math.round(cur.avgConsult)} min`, 'Avg consultation time', deltaHtml(cur.avgConsult, oldConsult, 'neutral')),
           kpi('green', 'check', allTimed ? `${Math.round(100 * allOn / allTimed)}%` : 'No data', 'On time start rate', sub('called in within 10 min of booked time')),
         ], 4);
         const showRev = !amDoctor;
@@ -1427,24 +1472,29 @@
         }
 
         const ANOMALY_THRESHOLD_PCT = 15;
+        // With no visits or bills at all last week there is nothing to compare with.
+        const hasLastWeek = lastPatients.length > 0 || lastInvoices.length > 0;
+        // Something that was zero last week and is not now (no-shows going from 0 to 6) has no percentage,
+        // but it is still a change and must not be reported as steady.
         const scored = candidates
-          .filter((m) => m.lastVal > 0)
+          .filter((m) => hasLastWeek && (m.lastVal > 0 || m.thisVal > 0))
           .map((m) => {
-            const pct = Math.round(((m.thisVal - m.lastVal) / m.lastVal) * 100);
+            const pct = m.lastVal > 0 ? Math.round(((m.thisVal - m.lastVal) / m.lastVal) * 100) : null;
             const isIncrease = m.thisVal > m.lastVal;
-            return Object.assign({}, m, { pct, good: isIncrease === m.higherIsGood });
+            const neutral = m.key === 'consult'; // a longer consultation is neither good nor bad
+            return Object.assign({}, m, { pct, neutral, good: isIncrease === m.higherIsGood });
           })
-          .filter((m) => Math.abs(m.pct) >= ANOMALY_THRESHOLD_PCT)
-          .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+          .filter((m) => m.pct == null || Math.abs(m.pct) >= ANOMALY_THRESHOLD_PCT)
+          .sort((a, b) => Number(a.neutral) - Number(b.neutral) || Math.abs(b.pct == null ? 100 : b.pct) - Math.abs(a.pct == null ? 100 : a.pct));
 
+        const changeText = (m) => (m.pct == null ? 'up from 0' : `${m.pct > 0 ? 'up' : 'down'} ${Math.abs(m.pct)}%`);
         function cardHtml(m) {
-          const arrow = m.pct > 0 ? 'up' : 'down';
-          const tone = m.good ? 'good' : 'bad';
+          const tone = m.neutral ? '' : (m.good ? 'good' : 'bad');
           return `
             <div class="anomaly-card">
               <div class="anomaly-badge ${tone}">${m.icon}</div>
               <div class="anomaly-body">
-                <div class="anomaly-headline">${Qlinic.escapeHtml(m.label)} <span class="num ${tone}">${arrow} ${Math.abs(m.pct)}%</span></div>
+                <div class="anomaly-headline">${Qlinic.escapeHtml(m.label)} <span class="num ${tone}">${changeText(m)}</span></div>
                 <div class="anomaly-sub">${m.fmt(m.thisVal)} ${thisLabel} vs. ${m.fmt(m.lastVal)} ${lastLabel}.</div>
                 <button type="button" class="anomaly-tab-link" data-jump-group="${m.key}">Open ${Qlinic.escapeHtml(TAB_LABEL_FOR_ANOMALY[m.key] || 'Overview')} tab →</button>
               </div>
@@ -1453,10 +1503,10 @@
         }
 
         if (scored.length === 0) {
+          const anyComparable = hasLastWeek && candidates.some((m) => m.lastVal > 0);
           btn.className = 'anomaly-chip calm';
-          icon.textContent = '✓';
-          text.textContent = 'Steady week';
-          const anyComparable = candidates.some((m) => m.lastVal > 0);
+          icon.textContent = anyComparable ? '✓' : '…';
+          text.textContent = anyComparable ? 'Steady week' : 'Nothing to compare yet';
           popover.innerHTML = `
             <div class="anomaly-eyebrow">This week vs. last week</div>
             <div class="anomaly-calm-body">
@@ -1468,9 +1518,9 @@
           `;
         } else {
           const top = scored[0];
-          btn.className = 'anomaly-chip ' + (top.good ? 'good' : 'bad');
+          btn.className = 'anomaly-chip ' + (top.neutral ? 'calm' : top.good ? 'good' : 'bad');
           icon.textContent = top.icon;
-          text.textContent = `${top.label} ${top.pct > 0 ? 'up' : 'down'} ${Math.abs(top.pct)}%`;
+          text.textContent = `${top.label} ${changeText(top)}`;
           popover.innerHTML = `<div class="anomaly-eyebrow">This week vs. last week</div>` +
             scored.slice(0, 2).map(cardHtml).join('');
         }
