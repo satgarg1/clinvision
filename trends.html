@@ -91,7 +91,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=160"></script>
+  <script src="clinic-data.js?v=161"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -324,8 +324,9 @@
         const lo = Math.floor(pos), hi = Math.ceil(pos);
         return s[lo] + (s[hi] - s[lo]) * (pos - lo);
       }
-      // One person is a phone number plus a name: a mother and child who share a number are two patients.
-      const personKeyOf = (phone, name) => `ph:${phone}|${String(name || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+      // One person is a phone number plus a first name: a mother and child who share a number are two patients,
+      // and one patient typed as "Sunil" one day and "Mr. Sunil Verma" another is still one.
+      const personKeyOf = (phone, name) => `ph:${phone}|${Qlinic.personNameKey(name)}`;
       const patientKey = (p) => (p.phone ? personKeyOf(p.phone, p.name) : `id:${p.id}`);
       function initials(name) {
         return String(name || '?').replace(/^dr\.?\s+/i, '').trim().split(/\s+/).slice(0, 2).map((w) => (w[0] || '').toUpperCase()).join('') || '?';
@@ -613,11 +614,11 @@
           const xv = xMax / 4 * k, x = L + (W - L - R) * xv / xMax;
           g += `<text class="in-tx" x="${x.toFixed(1)}" y="${H - B + 18}" text-anchor="middle" font-size="11.5">${Math.round(xv)}</text>`;
         }
-        g += `<text class="in-tx2" x="${((L + W - R) / 2).toFixed(0)}" y="${H - 6}" text-anchor="middle" font-size="12">Patients per working day</text>`;
+        g += `<text class="in-tx2" x="${((L + W - R) / 2).toFixed(0)}" y="${H - 6}" text-anchor="middle" font-size="12">Consultations per working day</text>`;
         g += `<text class="in-tx2" transform="rotate(-90 14 ${((T + H - B) / 2).toFixed(0)})" x="14" y="${((T + H - B) / 2).toFixed(0)}" text-anchor="middle" font-size="12">Avg consultation (min)</text>`;
         points.forEach((p) => {
           const x = L + (W - L - R) * p.x / xMax, y = T + (H - T - B) * (1 - p.y / yMax);
-          g += `<circle class="in-hit" data-tip="${esc(`${p.name}: ${p.x.toFixed(1)} patients a day, ${Math.round(p.y)} min each${p.n < 3 ? ` (from only ${p.n} consultation${p.n === 1 ? '' : 's'})` : ''}`)}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10" fill="${p.color}" opacity="0.9"/>`;
+          g += `<circle class="in-hit" data-tip="${esc(`${p.name}: ${p.x.toFixed(1)} consultations a day, ${Math.round(p.y)} min each${p.n < 3 ? ` (from only ${p.n} consultation${p.n === 1 ? '' : 's'})` : ''}`)}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10" fill="${p.color}" opacity="0.9"/>`;
         });
         return `<svg viewBox="0 0 ${W} ${H}" width="100%" class="in-svg" role="img" aria-label="Workload against consultation time">${g}</svg>`;
       }
@@ -827,7 +828,7 @@
       const avgName = (gran) => `${AVG_WINDOW[gran]} ${gran} average`;
       const avgNote = (gran) => `<p class="in-note">The line is the ${avgName(gran)}. Each point averages that ${gran} and the ${AVG_WINDOW[gran] - 1} before it, which smooths out quiet and busy ${gran}s so the trend is easier to see. At the start of the period it averages fewer ${gran}s, because only those exist so far.</p>`;
       const rolling = (arr, gran) => { const n = AVG_WINDOW[gran] || 7; return arr.map((_, i) => { const s = arr.slice(Math.max(0, i - n + 1), i + 1); return +(s.reduce((a, b) => a + b, 0) / s.length).toFixed(1); }); };
-      const patFmt = (v) => `${+v.toFixed(1)} ${v === 1 ? 'patient' : 'patients'}`;
+      const patFmt = (v) => `${+v.toFixed(1)} ${v === 1 ? 'consultation' : 'consultations'}`;
 
       let loadSeq = 0, chipAt = 0, extraCache = null;
       async function loadAndRender() {
@@ -899,7 +900,7 @@
       function renderOverview() {
         const { cur, old } = D;
         const items = [
-          kpi('blue', 'users', num(cur.seenCount), 'Patients seen', deltaHtml(cur.seenCount, old.seenCount)),
+          kpi('blue', 'users', num(cur.seenCount), 'Consultations', sub('visits with a doctor, not people') + deltaHtml(cur.seenCount, old.seenCount)),
         ];
         if (!amDoctor) items.push(kpi('green', 'rupee', money(cur.revenue), 'Revenue', deltaHtml(cur.revenue, old.revenue)));
         items.push(kpi('purple', 'clock', cur.avgWait == null ? 'No data' : `${Math.round(cur.avgWait)} min`, 'Avg waiting time', deltaHtml(cur.avgWait, old.avgWait, true)));
@@ -926,11 +927,11 @@
         // activity trend
         const gran = granularityFor(D.range);
         const ser = bucketSeries(D.range, D.cur.patients, D.invoicesRaw, gran);
-        const modes = amDoctor ? ['Patients', 'Avg wait time'] : ['Patients', 'Revenue', 'Avg wait time'];
+        const modes = amDoctor ? ['Consultations', 'Avg wait time'] : ['Consultations', 'Revenue', 'Avg wait time'];
         const mi = Math.min(ui.overviewSeries, modes.length - 1);
         const mode = modes[mi];
         let chart;
-        if (mode === 'Patients') chart = comboChart(ser.labels, ser.seen, rolling(ser.seen, gran), { aria: 'Patients seen over time', tips: ser.tips, barName: 'Patients seen', lineName: avgName(gran), tipFmt: patFmt }) + legend([['Patients seen', C.blueL], [avgName(gran), C.teal]]) + avgNote(gran);
+        if (mode === 'Consultations') chart = comboChart(ser.labels, ser.seen, rolling(ser.seen, gran), { aria: 'Consultations over time', tips: ser.tips, barName: 'Consultations', lineName: avgName(gran), tipFmt: patFmt }) + legend([['Consultations', C.blueL], [avgName(gran), C.teal]]) + avgNote(gran);
         else if (mode === 'Revenue') chart = comboChart(ser.labels, ser.revenue, rolling(ser.revenue, gran), { fmt: moneyShort, tipFmt: money, barColor: '#99e6d3', lineColor: C.green, tips: ser.tips, barName: 'Revenue', lineName: avgName(gran), aria: 'Revenue over time' }) + legend([['Revenue', '#99e6d3'], [avgName(gran), C.green]]) + avgNote(gran);
         else chart = comboChart(ser.labels, ser.wait, null, { fmt: (v) => `${Math.round(v)}m`, tipFmt: (v) => `${v} min`, tips: ser.tips, barName: 'Average wait', barColor: '#c4b5fd', aria: 'Average wait over time' }) + legend([['Average wait (minutes)', '#c4b5fd']]);
         const daily = bucketSeries(D.range, D.cur.patients, [], 'day');
@@ -939,7 +940,7 @@
         const peak = withData.length ? withData.reduce((a, b) => (b.v > a.v ? b : a)) : null;
         const quiet = finished.length ? finished.reduce((a, b) => (b.v < a.v ? b : a)) : null;
         const avgDay = finished.length ? +(finished.reduce((s, x) => s + x.v, 0) / finished.length).toFixed(1) : null;
-        const patientsText = (n) => `${n.toLocaleString('en-IN')} patient${n === 1 ? '' : 's'}`;
+        const patientsText = (n) => `${n.toLocaleString('en-IN')} consultation${n === 1 ? '' : 's'}`;
         const side = [['green', 'bars', 'Peak day', peak, peak && patientsText(peak.v)], ['teal', 'cal', 'Daily average', avgDay != null ? {} : null, avgDay != null && patientsText(avgDay)], ['red', 'cal', 'Quietest day', quiet, quiet && patientsText(quiet.v)]]
           .map(([t, ic, l, obj, val]) => `<div class="in-side-stat"><div class="in-side-ic in-tone-${t}">${svgIcon(ICONS[ic], 22)}</div><div><div class="in-side-l">${l}</div><div class="in-side-v">${obj ? val : 'No data'}</div><div class="in-side-s">${obj && obj.label ? esc(obj.label) : l === 'Daily average' ? 'finished days with visits' : ''}</div></div></div>`).join('');
         const trend = card('Clinic activity trend', `<div class="in-trend-grid"><div>${ser.seen.some((v) => v) || ser.revenue.some((v) => v) ? chart : empty('No visits in this period.')}</div><div class="in-side">${side}</div></div>`, { sub: `(${esc(presetLabelShort())})`, right: segBtns('ovSeries', modes, mi) });
@@ -1066,7 +1067,7 @@
         const dowNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
         const bd = byDow.indexOf(Math.max(...byDow));
         const items = kpiRow([
-          kpi('green', 'users', num(arrived.length), 'Total arrivals', deltaHtml(arrived.length, old.arrivedCount)),
+          kpi('green', 'users', num(arrived.length), 'Total arrivals', sub('visits where someone came') + deltaHtml(arrived.length, old.arrivedCount)),
           kpi('teal', 'bars', utilText(cur.utilisation), 'Clinic utilisation', deltaHtml(cur.utilisation, old.utilisation, false, true), UTIL_HELP),
           kpi('red', 'clock', busiestHour ? formatHourLabel(busiestHour[0]) : 'No data', 'Busiest hour', busiestHour ? sub(`${num(busiestHour[1])} arrivals`) : ''),
           kpi('purple', 'cal', opArrived.length ? dowNames[bd] : 'No data', 'Busiest day', opArrived.length ? sub(`${num(byDow[bd])} arrivals`) : ''),
@@ -1257,7 +1258,7 @@
         const retTip = cohort ? `Looks at the ${num(cohort)} patients whose first ever visit was 3 to 6 months before this period ended, and checks how many came back within 90 days.` : 'Looks at patients whose first ever visit was 3 to 6 months before this period ended, and checks how many came back within 90 days.';
         const pctNew = total && nNew != null ? Math.round(100 * nNew / total) : 0;
         const items = kpiRow([
-          kpi('blue', 'users', num(total), 'Total patients', sub('seen in this period')),
+          kpi('blue', 'users', num(total), 'Total patients', sub('different people who came')),
           kpi('purple', 'userplus', loading ? '…' : nNew == null ? 'No data' : `${pctNew}%`, 'New patients', sub(loading ? 'Working it out' : nNew == null ? '' : `${num(nNew)} this period`)),
           kpi('orange', 'repeat', loading ? '…' : nRet == null ? 'No data' : `${total ? 100 - pctNew : 0}%`, 'Returning patients', sub(loading ? 'Working it out' : nRet == null ? '' : `${num(nRet)} this period`)),
           kpi('green', 'check', loading ? '…' : retPct == null ? 'Not enough data' : `${retPct}%`, 'Returned within 90 days', sub('of patients first seen 3 to 6 months earlier'), retTip),
@@ -1357,12 +1358,12 @@
         const oldConsult = old.avgConsult;
         const items = kpiRow([
           kpi('green', 'person', num(active), amDoctor ? 'Your profile' : 'Active doctors'),
-          kpi('blue', 'users', docs.length ? (+(cur.seenCount / docs.length).toFixed(1)).toLocaleString('en-IN') : '0', amDoctor ? 'Patients seen' : 'Avg patients per doctor', sub(docs.length > active ? 'including doctors who have left' : 'in this period')),
+          kpi('blue', 'users', docs.length ? (+(cur.seenCount / docs.length).toFixed(1)).toLocaleString('en-IN') : '0', amDoctor ? 'Consultations' : 'Avg consultations per doctor', sub(docs.length > active ? 'including doctors who have left' : 'visits with a doctor')),
           kpi('teal', 'clock', cur.avgConsult == null ? 'No data' : `${Math.round(cur.avgConsult)} min`, 'Avg consultation time', deltaHtml(cur.avgConsult, oldConsult, 'neutral')),
           kpi('green', 'check', allTimed ? `${Math.round(100 * allOn / allTimed)}%` : 'No data', 'On time start rate', sub('called in within 10 min of booked time')),
         ], 4);
         const showRev = !amDoctor;
-        const head = ['Doctor', 'Patients', 'Avg consult', 'Avg wait', 'On time start'].concat(showRev ? ['Revenue', 'Follow up rate'] : []);
+        const head = ['Doctor', 'Consultations', 'Avg consult', 'Avg wait', 'On time start'].concat(showRev ? ['Revenue', 'Follow up rate'] : []);
         const grid = `grid-template-columns:2.2fr repeat(${head.length - 1}, 1fr)`;
         const th = head.map((h, i) => `<span class="in-th${i ? ' r' : ''}">${h}</span>`).join('');
         const rowsHtml = perDoc.map((r) => `<div class="in-trow" style="${grid}"><span class="in-tdoc"><span class="in-av" style="background:${r.tone.bg};color:${r.tone.fg}">${esc(initials(r.d.name))}</span>${esc(Qlinic.doctorLabel(r.d))}</span><span class="r">${num(r.seen)}</span><span class="r">${r.avgConsult == null ? 'No data' : Math.round(r.avgConsult) + ' min'}</span><span class="r">${r.avgWait == null ? 'No data' : Math.round(r.avgWait) + ' min'}</span><span class="r good">${r.onTimeRate == null ? 'No data' : Math.round(r.onTimeRate) + '%'}</span>${showRev ? `<span class="r strong">${money(r.revenue)}</span><span class="r">${r.followRate == null ? 'No data' : Math.round(r.followRate) + '%'}</span>` : ''}</div>`).join('');
@@ -1459,9 +1460,9 @@
             thisVal: sumReceived(thisInvoices), lastVal: sumReceived(lastInvoices),
             fmt: (v) => `₹${Math.round(v)}` });
         }
-        candidates.push({ key: 'patients', label: 'Footfall', icon: '📈', higherIsGood: true,
+        candidates.push({ key: 'patients', label: 'Arrivals', icon: '📈', higherIsGood: true,
           thisVal: seenCount(thisPatients), lastVal: seenCount(lastPatients),
-          fmt: (v) => `${Math.round(v)} patient${Math.round(v) === 1 ? '' : 's'}` });
+          fmt: (v) => `${Math.round(v)} arrival${Math.round(v) === 1 ? '' : 's'}` });
         candidates.push({ key: 'noshow', label: 'No-shows', icon: '⚠️', higherIsGood: false,
           thisVal: noShowCount(thisPatients), lastVal: noShowCount(lastPatients),
           fmt: (v) => `${Math.round(v)}` });
@@ -1510,7 +1511,7 @@
           popover.innerHTML = `
             <div class="anomaly-eyebrow">This week vs. last week</div>
             <div class="anomaly-calm-body">
-              <span class="icon">✓</span>
+              <span class="icon">${anyComparable ? '✓' : '…'}</span>
               <span class="text">${anyComparable
                 ? `${candidates.map((m) => m.label).join(', ')} are all within ${ANOMALY_THRESHOLD_PCT}% of ${lastLabel} — nothing stands out.`
                 : `Not enough data from ${lastLabel} yet to compare.`}</span>

@@ -1620,6 +1620,18 @@
     });
   }
 
+  // Who is who on a shared phone number: people are told apart by their first name. "Sunil Verma", "Sunil" and
+  // "Mr. Sunil Verma" are one person; a titles or a common prefix (Mohd, Smt) is skipped so two brothers called
+  // "Mohd Imran" and "Mohd Salman" stay two. A name that starts with an initial is compared in full.
+  const NAME_PREFIXES = ['mr', 'mrs', 'ms', 'miss', 'master', 'mstr', 'dr', 'shri', 'sri', 'smt', 'km', 'md', 'mo', 'mohd', 'mohammad', 'mohammed', 'muhammad', 'श्री', 'श्रीमती'];
+  function personNameKey(name) {
+    const full = String(name || '').trim().toLowerCase().replace(/\./g, '. ').replace(/\s+/g, ' ').trim();
+    const words = full.replace(/\./g, '').split(' ').filter(Boolean);
+    while (words.length > 1 && NAME_PREFIXES.includes(words[0])) words.shift();
+    if (!words.length) return full;
+    return words[0].length === 1 ? words.join(' ') : words[0];
+  }
+
   // Visits where the patient arrived but was never seen ("not here", or left and was marked no-show). Insights uses
   // them to know that a patient has been before; the Patient Directory does not count them.
   async function getArrivedNotSeenVisits(doctorId) {
@@ -1644,13 +1656,13 @@
       .range(from, to));
 
     // One entry per person, not per phone: a mother and child often share one number, and they are listed (and
-    // searched, and counted) as two people. The same name on the same number is one person.
+    // searched, and counted) as two people. See personNameKey for when two spellings are the same person.
     const byPerson = {};
     const blankPhoneRows = [];
     (data || []).forEach((row) => {
       const phone = (row.phone || '').trim();
       if (!phone) { blankPhoneRows.push(row); return; }
-      const key = phone + '|' + String(row.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const key = phone + '|' + personNameKey(row.name);
       (byPerson[key] = byPerson[key] || { phone, rows: [] }).rows.push(row);
     });
 
@@ -4077,6 +4089,7 @@
     getPatientLookupByPhone,
     getPatientDirectory,
     getArrivedNotSeenVisits,
+    personNameKey,
     checkFollowUpEligibility,
     getBillingPatientLookup,
     createInvoice,
