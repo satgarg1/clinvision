@@ -310,7 +310,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=161"></script>
+  <script src="clinic-data.js?v=162"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -2446,7 +2446,8 @@
         if (currentQueue) renderNextAppointment(currentQueue);
         checkLongConsultation();
       }, 30000);
-      setInterval(render, 15000);
+      const reloadDue = Qlinic.backupGate();
+      setInterval(() => { if (reloadDue()) render(); }, 15000);
 
       render();
       Qlinic.onLiveChange(render);

@@ -3677,6 +3677,19 @@
     return (data || []).map(normalizePrescriptionRow);
   }
 
+  // A screen with working live updates only needs a slow backup reload (it also catches removed rows, which send no
+  // live event). The page keeps its quick timer and asks the gate on each tick; until the channels are connected, and
+  // whenever one it needs is down (a dropped network, or the plan's connection limit), every tick reloads as before.
+  let liveNow = () => false;
+  function backupGate(liveMs = 60000) {
+    let last = Date.now();
+    return (force) => {
+      if (!force && liveNow() && Date.now() - last < liveMs - 1000) return false;
+      last = Date.now();
+      return true;
+    };
+  }
+
   async function onLiveChange(cb, options) {
     const mustBeLive = (options && options.tables) || ['patients', 'doctors'];
     const clinicId = await ensureClinicContext();
@@ -3700,6 +3713,7 @@
       { table: 'clinics', filter: `id=eq.${clinicId}` },
     ];
     const subscribed = {};
+    liveNow = () => mustBeLive.every((t) => subscribed[t]);
     let lastRefresh = Date.now();
     function refresh(payload) {
       lastRefresh = Date.now();
@@ -4240,5 +4254,6 @@
     hashIndex,
 
     onLiveChange,
+    backupGate,
   };
 })(window);

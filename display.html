@@ -24,6 +24,10 @@
   </button>
 
   <script>
+    // Used by the sound module and by the page itself, so they live outside both. Some TV browsers block storage.
+    function storedValue(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+    function storeValue(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* storage blocked */ } }
+
     // ClinVision display sounds (chosen in the Sound Lab). One family: struck glass, vibes, kalimba and tuned bars,
     // all on the C major pentatonic scale, so any two can overlap without a clash.
     //   rising = come / available     falling = away     one repeated note = stay put     open leaps + voice = listen
@@ -37,8 +41,6 @@
       var LEVEL_LABEL = { standard: 'Standard', loud: 'Loud', quiet: 'Quiet', off: 'Off' };
       var LEVEL_GAIN = { standard: 1, loud: 1.585, quiet: 0.5 };   // 0 dB, +4 dB, -6 dB
       // Some phone browsers refuse to give a page any storage (private mode, in-app browsers): the board must still work.
-      function storedValue(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
-      function storeValue(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* storage blocked */ } }
       var level = storedValue(LEVEL_KEY);
       if (LEVELS.indexOf(level) === -1) level = storedValue(OLD_MUTE_KEY) === '1' ? 'off' : 'standard';
 
@@ -298,7 +300,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=161"></script>
+  <script src="clinic-data.js?v=162"></script>
   <script>
     (async function () {
       const urlParams = new URLSearchParams(location.search);
@@ -360,7 +362,8 @@
 
       const PAGE_SIZE = 8;
       const ROTATE_MS = 10000;
-      const REFRESH_MS = 5000;
+      const REFRESH_MS = 5000; // the TV's rate when live updates are not connected
+      const PHONE_REFRESH_MS = 15000;
 
       let combined = [];
       let currentPage = 0;
@@ -846,10 +849,15 @@
         document.body.style.visibility = 'visible';
       }
 
-      async function refreshData() {
+      // The clock runs on its own, so it stays right between data reloads.
+      function tickClock() {
         const now = new Date();
         document.getElementById('clockTime').textContent = Qlinic.formatTimestamp(now);
         document.getElementById('clockDate').textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
+      }
+
+      async function refreshData() {
+        tickClock();
 
         let clinic, allQueues;
         if (isPublicMode) {
@@ -947,7 +955,15 @@
       // TV shows the board's shell instead of staying blank until a later
       // refresh happens to succeed.
       refreshData().finally(() => { document.body.style.visibility = 'visible'; });
-      setInterval(refreshData, REFRESH_MS);
+      setInterval(tickClock, 1000);
+      if (isPublicMode) {
+        // A patient's phone: no live connection, so it asks every 15 seconds, and not while it is in a pocket.
+        setInterval(() => { if (!document.hidden) refreshData(); }, PHONE_REFRESH_MS);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshData(); });
+      } else {
+        const reloadDue = Qlinic.backupGate();
+        setInterval(() => { if (reloadDue()) refreshData(); }, REFRESH_MS);
+      }
       setInterval(tickFadeCountdowns, 1000);
       setInterval(rotatePage, ROTATE_MS);
       if (!isPublicMode) {

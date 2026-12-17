@@ -188,7 +188,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="clinic-config.js"></script>
-  <script src="clinic-data.js?v=161"></script>
+  <script src="clinic-data.js?v=162"></script>
   <script src="app-topbar.js?v=9"></script>
   <script>
     (async function () {
@@ -1900,9 +1900,11 @@
       // the day changes, move whatever was on "today" forward to the new one.
       let knownToday = Qlinic.getTodayDate();
       let waClinicTick = 0;
+      const reloadDue = Qlinic.backupGate();
       setInterval(() => {
         const today = Qlinic.getTodayDate();
-        if (today !== knownToday) {
+        const newDay = today !== knownToday;
+        if (newDay) {
           const bookingDate = document.getElementById('pDate');
           if (queueViewDate === knownToday) queueViewDate = today;
           bookingDate.min = today;
@@ -1914,7 +1916,7 @@
         updateDoctorClosedHint();
         // Picks up the Patient messages switch being changed from Clinic Settings (once a minute is plenty).
         if (++waClinicTick % 4 === 0) Qlinic.getClinic(true).then((c) => { waClinic = c; }).catch(() => { });
-        renderQueues();
+        if (reloadDue(newDay)) renderQueues();
       }, 15000);
       document.getElementById('pDate').min = Qlinic.getTodayDate();
       document.getElementById('pDate').value = Qlinic.getTodayDate();
